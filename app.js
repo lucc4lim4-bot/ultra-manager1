@@ -3055,6 +3055,26 @@ function addNews(title, body, tag, teams, extra) {
     likes: rint(80, 2400) * (hot ? 3 : 1), com: rint(5, 400) * (hot ? 3 : 1) }, extra || {}));
   if (S.news.length > 80) S.news.length = 80;
 }
+// the play that illustrates a match story: the decisive goal of the user's team (shot, header, free kick, penalty or the
+// celebration), or a big save when the user's side did not score
+function newsPlayOf(m, uid) {
+  const side = m.h === uid ? 0 : 1, gf = side ? m.ag : m.hg, ga = side ? m.hg : m.ag;
+  const goals = (m.ev || []).filter((e) => e[1] === 'goal').sort((x, y) => x[0] - y[0]);
+  const mine = goals.filter((e) => e[2] === side && e[3]);
+  const seed = hashStr('play' + m.id) >>> 0;
+  if (mine.length) {
+    // the goal that won it (the one that put us ahead for good), else the last one
+    let g = mine[mine.length - 1];
+    if (gf > ga) { let us = 0, them = 0; for (const e of goals) { if (e[2] === side) us++; else them++; if (e[2] === side && us === ga + 1 && them <= ga) { g = e; break; } } }
+    const p = S.players[g[3]], tall = p && (p.h || 180) >= 188, pos = p && p.p;
+    const r = (seed % 100) / 100;
+    const kind = r < 0.2 ? 'celebrate' : tall && r < 0.5 ? 'header' : (pos === 'CAM' || pos === 'CM' || pos === 'LW' || pos === 'RW') && r < 0.34 ? 'freekick' : r < 0.3 ? 'header' : r > 0.93 ? 'penalty' : 'shot';
+    return { kind, h: m.h, a: m.a, att: uid, pid: g[3], min: g[0], seed, win: gf > ga };
+  }
+  // no goal of ours: our keeper's best save (or theirs, if we lost by a lot)
+  const opp = side ? m.h : m.a, myGK = (squadOf(uid) || []).find((p) => p.p === 'GK' && m.rt && m.rt[p.id]);
+  return { kind: 'save', h: m.h, a: m.a, att: ga >= 3 ? opp : uid, pid: ga >= 3 ? 0 : (myGK ? myGK.id : 0), min: 60 + (seed % 30), seed };
+}
 // headline + text for a match of the user's team, in the tone of a sports bulletin
 function matchHeadline(m, uid) {
   const home = m.h === uid;
@@ -3189,7 +3209,7 @@ function afterMatchHooks(m, st) {
   }
   // news about our match
   const [title, body] = matchHeadline(m, uid);
-  addNews(title, body, 'clube', [uid, opp], { cat: 'Pós-jogo', sc: [m.h, m.a, m.hg, m.ag] });
+  addNews(title, body, 'clube', [uid, opp], { cat: 'Pós-jogo', sc: [m.h, m.a, m.hg, m.ag], play: newsPlayOf(m, uid) });
   if (S.pl) plAfterMatch(m, st);
   checkFiring();
 }
@@ -7416,6 +7436,7 @@ const ACT = {};
 function act(name, fn) { ACT[name] = fn; }
 
 function render() {
+  queueNewsPhotos();
   const app = $('#app');
   let html = '';
   try {
@@ -7475,6 +7496,7 @@ function replaceModal(html, opts = {}) { if (MODALS.length) MODALS.pop(); openMo
 function closeModal() { const m = MODALS.pop(); drawModals(); if (m && m.opts.onClose) m.opts.onClose(); }
 function closeAllModals() { MODALS.length = 0; drawModals(); }
 function drawModals() {
+  queueNewsPhotos();
   const root = $('#modals');
   root.innerHTML = MODALS.map((m, i) => `<div class="modal-bg" data-mi="${i}" ${i < MODALS.length - 1 ? 'style="display:none"' : ''}>
     <div class="modal ${m.opts.size || ''}" role="dialog" aria-modal="true">${typeof m.html === 'function' ? m.html() : m.html}</div></div>`).join('');
@@ -8815,6 +8837,7 @@ const newsHWG = (n) => newsChannel(n) === 'Fabrício Romano' && newsCat(n).label
 function newsAgo(n) { const d = S.date - n.d; return d <= 0 ? 'hoje' : d === 1 ? 'ontem' : d < 7 ? `há ${d} dias` : fmtDate(n.d, 'dm'); }
 const ueLogo = (size = 34) => `<span class="ue-logo" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px" aria-hidden="true">UE</span>`;
 function newsImage(n) {
+  if (n.play && !newsImage._raw) { newsImage._raw = true; const svg = newsImage(n); newsImage._raw = false; queueNewsPhotos(); return `<div class="np-ph" data-nid="${esc(String(n.id))}">${svg}</div>`; }
   const ids = (n.teams || []).filter((id) => S.teams[id]);
   const t = ids[0] ? S.teams[ids[0]] : null;
   const c1 = t ? t.c1 : '#1d4a57';
@@ -8839,6 +8862,35 @@ function newsImage(n) {
     ${[0, 1, 2, 3, 4].map((i) => `<rect x="${((h >> i) % 280)}" y="0" width="${8 + (i * 7) % 20}" height="200" fill="rgba(255,255,255,0.03)" transform="skewX(-18)"/>`).join('')}
     ${crests}${extra}${band}
   </svg>`;
+}
+// news photos: drawn once per session (about 0.1 s each, in the 2D style of the match) and kept in memory
+const NEWS_PH = new Map();
+let newsPhBusy = false, newsPhQ = 0;
+function queueNewsPhotos() { if (newsPhQ) return; newsPhQ = setTimeout(() => { newsPhQ = 0; fillNewsPhotos(); }, 30); }
+const PLAY_TAG = { shot: ['⚽', 'GOL', '#e30613'], header: ['⚽', 'CABEÇADA', '#e30613'], freekick: ['🎯', 'FALTA', '#7048e8'], penalty: ['⚽', 'PÊNALTI', '#e30613'], celebrate: ['🔥', 'GOL', '#f08c00'], save: ['🧤', 'DEFESAÇA', '#2f9e44'] };
+function newsPhotoHtml(n, url) {
+  const pl = n.play, tg = PLAY_TAG[pl.kind] || PLAY_TAG.shot, sc = n.sc;
+  const cr = (id) => crest(id, 18).replace('<svg', '<svg style="width:1.35em;height:1.35em"');
+  return `<img src="${url}" alt="" loading="lazy"><div class="np-ov"><span class="np-tag" style="background:${tg[2]}">${tg[0]} ${pl.min ? `${pl.min > 90 ? '90+' + (pl.min - 90) : pl.min}' ` : ''}${tg[1]}</span>${sc ? `<span class="np-sc">${cr(sc[0])}<b>${sc[2]} - ${sc[3]}</b>${cr(sc[1])}</span>` : ''}</div>`;
+}
+async function fillNewsPhotos() {
+  if (newsPhBusy || typeof Game2D === 'undefined' || !Game2D.photoScene) return;
+  newsPhBusy = true;
+  try {
+    for (const el of [...document.querySelectorAll('.np-ph:not([data-done])')]) {
+      const n = S.news.find((x) => String(x.id) === el.dataset.nid); if (!n || !n.play) { el.dataset.done = '1'; continue; }
+      let url = NEWS_PH.get(n.id);
+      if (!url) {
+        const pl = n.play;
+        if (!S.teams[pl.h] || !S.teams[pl.a]) { el.dataset.done = '1'; continue; }
+        url = await Game2D.photoScene({ kind: pl.kind, h: pl.h, a: pl.a, att: pl.att, pid: pl.pid, seed: pl.seed });
+        if (!url) break; // a match is on screen: try again later
+        NEWS_PH.set(n.id, url); if (NEWS_PH.size > 40) NEWS_PH.delete(NEWS_PH.keys().next().value);
+      }
+      for (const e2 of document.querySelectorAll(`.np-ph[data-nid="${CSS.escape(String(n.id))}"]:not([data-done])`)) { e2.innerHTML = newsPhotoHtml(n, url); e2.dataset.done = '1'; }
+    }
+  } catch (e) { console.error('news photo', e); }
+  newsPhBusy = false;
 }
 function viewNewsCarousel() {
   const list = S.news.slice(0, 6);
@@ -17829,9 +17881,10 @@ const Game2D = (() => {
         if (S.user) S.user.team = attId;
         const m = { id: 'phsc', h: hT.id, a: aT.id, c: 0, d: S.date, r: 0, fr: true };
         create(m, startMatchState(m, { user: attId }), { minutes: 6 });
+        if (S.user) S.user.team = sv.user; // only the match setup needs it: give it back before anything async
         const W = spec.w || 960, H = spec.h2 || 600;
         cv = document.createElement('canvas'); cv.width = W; cv.height = H; ctx = cv.getContext('2d'); D3 = false;
-        G.state = 'play'; G.time = 40; G.landscape = false; G.ctrl = null; T = { a: 0, b: 0, c: 0, d: 0, e: W * 0.75, f: H * 0.4 }; // the players' idle lean looks towards the goal
+        G.state = 'play'; G.time = 40; G.landscape = false; G.ctrl = null; G.ball.owner = null; G.pk = null; T = { a: 0, b: 0, c: 0, d: 0, e: W * 0.75, f: H * 0.4 }; // the players' idle lean looks towards the goal
         const A = G.players.filter((p) => p.team === 0 && !p.out), Dd = G.players.filter((p) => p.team === 1 && !p.out);
         const by = (L, pos) => L.find((p) => pos.includes(p.p.p)) || L.find((p) => !p.gk);
         const star = (spec.pid && G.players.find((p) => p.pid === spec.pid)) || by(A, ['ST', 'CF', 'LW', 'RW', 'CAM']);
