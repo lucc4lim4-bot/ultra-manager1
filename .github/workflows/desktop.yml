@@ -56,6 +56,12 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: Apagar os arquivos das versões antigas (fica só a mais nova)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api repos/${{ github.repository }}/releases/tags/app-latest --jq '.assets[].id' 2>/dev/null || true)
+          for id in $ids; do gh api -X DELETE repos/${{ github.repository }}/releases/assets/$id; done
       - name: Publicar na página de Releases
         uses: softprops/action-gh-release@v2
         with:
@@ -63,6 +69,7 @@ jobs:
           name: Ultra Manager (app para computador)
           body: |
             Instaladores do Ultra Manager, gerados automaticamente a cada atualização do jogo.
+            Aqui fica sempre só a versão mais nova. Para atualizar, baixe o mesmo tipo de arquivo de novo e instale por cima.
             Windows: baixe o .exe (instalador) ou o "portatil" (abre sem instalar). Mac: .dmg. Linux: .AppImage.
             Na primeira vez, o Windows pode avisar "O Windows protegeu o computador": clique em "Mais informações" → "Executar assim mesmo" (o app não tem assinatura digital paga).
           make_latest: true
