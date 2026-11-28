@@ -7928,7 +7928,10 @@ function viewUISettings() {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
     body = `<div class="set-h">Controle (PS5, PS4, Xbox)</div>
       <p class="muted" style="margin:0 0 10px;font-size:13px">${pads.length ? `✅ Conectado: <b>${esc(pads[0].id.replace(/\(.*\)/, '').trim() || 'controle')}</b>` : 'Conecte o controle por cabo USB ou Bluetooth no computador e aperte qualquer botão. Funciona no Chrome, no Edge e no app do Ultra Manager.'}</p>
-      <div class="keys-list pad-list">${[['Analógico esquerdo / direcional', 'Mover (leve anda, até o fim corre)'], ['✕ / A', 'Passe (sem a bola: trocar de jogador)'], ['○ / B', 'Chute, segure para mais força (sem a bola: carrinho)'], ['△ / Y', 'Enfiada no espaço / cavadinha'], ['□ / X', 'Finta (muda com as estrelas)'], ['R1 / RB', 'Giro'], ['L1 / LB', 'Trocar de jogador'], ['R2 / RT', 'Correr'], ['L2 / LT', 'Super chute'], ['R3', 'Pedir a bola'], ['L3', 'Chute colocado'], ['Share / View', 'Goleiro sai do gol'], ['Options / Menu', 'Pausar']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
+      <div class="keys-list pad-list">${[['Analógico esquerdo / direcional', 'Mover (leve anda, até o fim corre)'], ['✕ / A', 'Passe (sem a bola: trocar de jogador)'], ['○ / B', 'Chute, segure para mais força (sem a bola: carrinho)'], ['△ / Y', 'Enfiada no espaço / cavadinha'], ['□ / X', 'Finta (muda com as estrelas)'], ['Analógico direito', 'Dribles: veja a lista abaixo'], ['R3 (com a bola)', 'Caneta'], ['R1 / RB', 'Giro'], ['L1 / LB', 'Trocar de jogador'], ['R2 / RT', 'Correr'], ['L2 / LT', 'Super chute'], ['R3', 'Pedir a bola'], ['L3', 'Chute colocado'], ['Share / View', 'Goleiro sai do gol'], ['Options / Menu', 'Pausar']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
+      <div class="set-h" style="margin-top:12px">Dribles no analógico direito</div>
+      <p class="muted" style="margin:0 0 8px;font-size:13px">Empurre até o fim e solte (um "toque"). Para frente = na direção do gol que você ataca. Cada drible pede as estrelas de finta do jogador; sem elas, ele faz o melhor que sabe.</p>
+      <div class="keys-list pad-list">${[['↑', 'Pedalada'], ['↓', 'Puxada'], ['← ou →', 'Croqueta para o lado'], ['↑ ↑', 'Lambreta (4★)'], ['↓ ↑', 'Elástico (4★)'], ['← → ou → ←', 'Elástico invertido (4★)'], ['↑ ↓', 'Giro holandês (2★)'], ['← ← ou → →', 'Carretilha (2★)'], ['↓ ↓', 'Pisadinha (2★)'], ['← ↑ ou → ↑', 'Drible da vaca (3★)'], ['↑ ← ou ↑ →', 'Chaleira (3★)'], ['↓ ← ou ↓ →', 'Corte seco'], ['← ↓ ou → ↓', 'Ginga de corpo'], ['Girar meia volta', 'Roleta / giro (2★)']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
       <p class="muted" style="font-size:12px;margin:8px 0 14px">O controle vibra nos gols, nas bolas na trave e nas defesas.</p>
       <div class="set-h">Teclado</div>
       ${setRow('Atalhos de teclado', 'Funcionam fora da partida, quando nenhuma janela está aberta', setSwitch('u', 'keys', uiOn('keys')))}
@@ -14173,7 +14176,9 @@ const Game2D = (() => {
   // good dribbler) and make tackles harder for a moment
   const SK_NAME = { feint: 'tesoura', roll: 'carretilha', spin: 'giro', nutmeg: 'caneta', elastico: 'elástico', rainbow: 'chapéu', pedalada: 'pedalada', drag: 'puxada', fakeshot: 'finta de chute', heel: 'calcanhar', ginga: 'ginga de corpo', corte: 'corte seco', pisadinha: 'pisadinha', croqueta: 'croqueta', cruyff: 'giro holandês', vaca: 'drible da vaca', chaleira: 'chaleira', pedaladas: 'pedaladas', elastico2: 'elástico invertido', lambreta: 'lambreta' };
   function doSkill(c, w, btn, aiMove) {
-    const need = SKILL_NEED[btn] || 1;
+    let need = SKILL_NEED[btn] || (FEINTS.find((x) => x[0] === btn) || [0, 1])[1];
+    // a move asked for by name (right stick): without the stars for it, he does the best one he has
+    if (!aiMove && !SKILL_NEED[btn] && c.stars < need) { hint(`${SK_NAME[btn] || 'Esse drible'} pede ${need}★: ${nameOf(c)} tem ${c.stars}★.`); btn = 'feint'; need = 1; }
     if (c.stars < need) { if (!aiMove) hint(`${nameOf(c)} tem ${c.stars}★ de finta e este drible pede ${need}★.`); return; }
     let kind = btn;
     if (btn === 'feint') {
@@ -16395,10 +16400,13 @@ const Game2D = (() => {
       const id = gp.index;
       const prev = padPrev[id] || (padPrev[id] = {});
       gp.buttons.forEach((b, i) => {
+        if (i === 11 && G.ctrl && G.ball.owner === G.ctrl) { const on = b.pressed; if (on && !prev[i]) G.input.skill = 'nutmeg'; prev[i] = on; return; } // R3 with the ball: caneta
         const k = PAD_MAP[i]; if (!k) return;
         const on = i === 6 || i === 7 ? b.value > 0.35 : b.pressed;
         if (on !== !!prev[i]) { prev[i] = on; padKey(k, on); }
       });
+      // right stick: dribbles, FIFA style (flicks and combinations, read relative to the direction you attack)
+      padRight(gp.axes[2] || 0, gp.axes[3] || 0);
       // left stick: analogue, like the touch joystick (a light push walks, a full one runs)
       const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, mag = Math.hypot(ax, ay);
       if (!G.paused) {
@@ -16407,6 +16415,29 @@ const Game2D = (() => {
       }
     }
     padRaf = requestAnimationFrame(padTick);
+  }
+  // flick = push the right stick to the edge and let go; two flicks in a row make a combination
+  const RSK = { zone: null, seq: [], ang: null, turn: 0, last: 0 };
+  const RS_MOVES = { F: 'pedalada', B: 'drag', L: 'croqueta', R: 'croqueta', FF: 'lambreta', BF: 'elastico', FB: 'cruyff', LL: 'roll', RR: 'roll', LR: 'elastico2', RL: 'elastico2', BB: 'pisadinha', LF: 'vaca', RF: 'vaca', FL: 'chaleira', FR: 'chaleira', BL: 'corte', BR: 'corte', LB: 'ginga', RB: 'ginga' };
+  function padRight(x, y) {
+    const now = performance.now(), m = Math.hypot(x, y);
+    if (!G || G.paused) return;
+    const fx = G.landscape ? 1 : 0, fy = G.landscape ? 0 : -1; // screen direction of attack
+    if (m > 0.7) {
+      const f = x * fx + y * fy, sd = x * -fy + y * fx; // forward / sideways components
+      const zone = Math.abs(f) >= Math.abs(sd) ? (f > 0 ? 'F' : 'B') : (sd > 0 ? 'R' : 'L');
+      const an = Math.atan2(y, x);
+      if (RSK.ang != null) { let d = an - RSK.ang; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; RSK.turn += d; }
+      RSK.ang = an;
+      if (Math.abs(RSK.turn) > 3.4) { G.input.skill = 'spin'; RSK.turn = 0; RSK.seq = []; RSK.zone = 'spin'; return; } // a full half-turn and more: roleta
+      if (RSK.zone == null) { RSK.zone = zone; RSK.seq.push(zone); RSK.last = now; }
+    } else if (m < 0.3) { RSK.zone = null; RSK.ang = null; RSK.turn = 0; }
+    if (RSK.seq.length && RSK.zone == null && now - RSK.last > 260) {
+      const s2 = RSK.seq.slice(-2).join(''), kind = (RSK.seq.length >= 2 && RS_MOVES[s2]) || RS_MOVES[RSK.seq[RSK.seq.length - 1]];
+      RSK.seq = [];
+      if (kind && G.ctrl && G.ball.owner === G.ctrl) G.input.skill = kind;
+    }
+    if (RSK.seq.length >= 2 && RSK.zone == null) { const s2 = RSK.seq.slice(-2).join(''); if (RS_MOVES[s2] && now - RSK.last < 260) { /* wait: maybe a third flick */ } }
   }
   function padStart() { if (!padRaf && navigator.getGamepads) padRaf = requestAnimationFrame(padTick); }
 
