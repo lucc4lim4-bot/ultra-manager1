@@ -1,0 +1,69 @@
+name: App para computador
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'app.js', 'three.min.js', 'data/**', 'icons/**', 'desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Copiar o jogo para dentro do app
+        shell: bash
+        run: |
+          mkdir -p desktop/app
+          cp index.html app.js three.min.js manifest.webmanifest sw.js desktop/app/
+          cp -r data icons desktop/app/
+      - name: Instalar dependências
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Gerar o instalador
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultra-manager-${{ matrix.os }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publicar na página de Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-latest
+          name: Ultra Manager (app para computador)
+          body: |
+            Instaladores do Ultra Manager, gerados automaticamente a cada atualização do jogo.
+            Windows: baixe o .exe (instalador) ou o "portatil" (abre sem instalar). Mac: .dmg. Linux: .AppImage.
+            Na primeira vez, o Windows pode avisar "O Windows protegeu o computador": clique em "Mais informações" → "Executar assim mesmo" (o app não tem assinatura digital paga).
+          make_latest: true
+          files: out/*

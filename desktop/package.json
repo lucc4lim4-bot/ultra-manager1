@@ -1,0 +1,29 @@
+{
+  "name": "ultra-manager",
+  "productName": "Ultra Manager",
+  "version": "1.85.0",
+  "description": "Ultra Manager: jogo de gerenciamento de futebol",
+  "author": "Ultra Manager",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.ultramanager.game",
+    "productName": "Ultra Manager",
+    "artifactName": "UltraManager-${version}-${os}-${arch}.${ext}",
+    "files": ["main.js", "app/**/*"],
+    "directories": { "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }], "icon": "app/icons/icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "Ultra Manager" },
+    "portable": { "artifactName": "UltraManager-${version}-portatil.exe" },
+    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "icon": "app/icons/icon-512.png", "category": "public.app-category.sports-games" },
+    "linux": { "target": ["AppImage"], "icon": "app/icons/icon-512.png", "category": "Game" }
+  }
+}

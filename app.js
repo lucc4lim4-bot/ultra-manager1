@@ -7437,6 +7437,11 @@ function act(name, fn) { ACT[name] = fn; }
 
 function render() {
   queueNewsPhotos();
+  if (!render._pad && typeof window !== 'undefined') {
+    render._pad = true;
+    addEventListener('gamepadconnected', (e) => { const n = /dualsense|054c|playstation|wireless controller/i.test(e.gamepad.id) ? 'controle de PlayStation' : /xbox|xinput|045e/i.test(e.gamepad.id) ? 'controle de Xbox' : 'controle'; toast(`🎮 ${n} conectado. Na partida: ✕/A passa, ○/B chuta, △/Y enfia, □/X finta, R2/RT corre.`); });
+    addEventListener('gamepaddisconnected', () => toast('🎮 Controle desconectado.'));
+  }
   const app = $('#app');
   let html = '';
   try {
@@ -7920,7 +7925,12 @@ function viewUISettings() {
       ${setRow('Notícias', 'O carrossel de notícias ao lado', setSwitch('u', 'newsBox', uiOn('newsBox')))}
 `;
   } else if (tab === 'keys') {
-    body = `<div class="set-h">Teclado</div>
+    const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+    body = `<div class="set-h">Controle (PS5, PS4, Xbox)</div>
+      <p class="muted" style="margin:0 0 10px;font-size:13px">${pads.length ? `✅ Conectado: <b>${esc(pads[0].id.replace(/\(.*\)/, '').trim() || 'controle')}</b>` : 'Conecte o controle por cabo USB ou Bluetooth no computador e aperte qualquer botão. Funciona no Chrome, no Edge e no app do Ultra Manager.'}</p>
+      <div class="keys-list pad-list">${[['Analógico esquerdo / direcional', 'Mover (leve anda, até o fim corre)'], ['✕ / A', 'Passe (sem a bola: trocar de jogador)'], ['○ / B', 'Chute, segure para mais força (sem a bola: carrinho)'], ['△ / Y', 'Enfiada no espaço / cavadinha'], ['□ / X', 'Finta (muda com as estrelas)'], ['R1 / RB', 'Giro'], ['L1 / LB', 'Trocar de jogador'], ['R2 / RT', 'Correr'], ['L2 / LT', 'Super chute'], ['R3', 'Pedir a bola'], ['L3', 'Chute colocado'], ['Share / View', 'Goleiro sai do gol'], ['Options / Menu', 'Pausar']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
+      <p class="muted" style="font-size:12px;margin:8px 0 14px">O controle vibra nos gols, nas bolas na trave e nas defesas.</p>
+      <div class="set-h">Teclado</div>
       ${setRow('Atalhos de teclado', 'Funcionam fora da partida, quando nenhuma janela está aberta', setSwitch('u', 'keys', uiOn('keys')))}
       <div class="keys-list">${[['Espaço', 'Avançar um dia (ou ir para a partida)'], ['P', 'Até o próximo jogo'], ['1 – 9', 'Trocar de seção (Central, Notificações, Elenco…)'], ['/ ou Ctrl K', 'Busca rápida de jogadores e clubes'], [',', 'Abrir as configurações'], ['Esc', 'Fechar a janela aberta']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>`;
   } else {
@@ -7928,6 +7938,9 @@ function viewUISettings() {
     body = `<div class="set-h">Carreira atual</div>
       ${inCareer ? `${setRow('Salvar agora', 'A carreira também é salva automaticamente', '<button class="btn" data-a="manualSave">💾 Salvar</button>')}
       ${setRow('Exportar save', 'Baixa um arquivo para guardar ou levar a outro aparelho', '<button class="btn" data-a="exportSave">⤒ Exportar</button>')}` : '<p class="muted" style="margin:6px 0 12px">Abra uma carreira para salvar ou exportar.</p>'}
+      <div class="set-h">App no computador</div>
+      ${window.UM_DESKTOP ? setRow('Você está no app', 'Ultra Manager para computador. F11 entra e sai da tela cheia.', '<span class="chip">🖥️ App</span>') : matchMedia('(display-mode: standalone)').matches ? setRow('Instalado', 'O Ultra Manager está aberto como app', '<span class="chip">✅ App</span>') : setRow('Instalar como app', 'Abre em janela própria, com ícone na área de trabalho, e funciona sem internet', '<button class="btn" data-a="installApp">⬇ Instalar</button>')}
+      ${setRow('Baixar o app para Windows, Mac ou Linux', 'Versão de computador (instalador), gerada a cada atualização', '<a class="btn" style="text-decoration:none" href="https://github.com/lucc4lim4-bot/ultra-manager1/releases/latest" target="_blank" rel="noopener">🖥️ Baixar</a>')}
       <div class="set-h">Configurações</div>
       ${setRow('Restaurar o padrão', 'Volta aparência, partida e atalhos para o original (não mexe nas carreiras)', '<button class="btn danger" data-a="uiReset">Restaurar</button>')}
       <p class="muted" style="font-size:13px;margin:14px 0 0">As configurações ficam salvas neste aparelho e valem para todas as carreiras.</p>`;
@@ -7944,6 +7957,11 @@ act('uiSet', (el) => {
   if (st === G2PREF) saveG2Pref(); else { saveUIPref(); applyUIPref(); }
   refreshModal();
   if (UI.screen === 'career' && st === UIPREF && ['miniTable', 'upNext', 'lastRound', 'newsBox', 'nav', 'luStyle'].includes(k)) render();
+});
+act('installApp', async () => {
+  const ev = window.__umInstall;
+  if (ev) { ev.prompt(); try { const r = await ev.userChoice; if (r && r.outcome === 'accepted') toast('Instalando o Ultra Manager…'); } catch (e) { /* */ } window.__umInstall = null; return; }
+  toast(/iPhone|iPad|Mac/.test(navigator.userAgent) && !/Chrome|Edg/.test(navigator.userAgent) ? 'No Safari: Compartilhar → Adicionar à Tela de Início (ou Arquivo → Adicionar ao Dock no Mac).' : 'No Chrome ou no Edge: clique no ícone de instalar na barra de endereço (⊕) ou Menu → Instalar Ultra Manager.');
 });
 act('uiReset', () => {
   for (const k of Object.keys(UIPREF)) delete UIPREF[k];
@@ -15975,6 +15993,7 @@ const Game2D = (() => {
     if (SFX.master && SFX.ctx) SFX.master.gain.setTargetAtTime(on ? 0.55 : 0, SFX.ctx.currentTime, 0.05);
   }
   function sfx(kind, vol = 1) {
+    if (G && !G.auto && (kind === 'net' || kind === 'post' || kind === 'save')) rumble(kind === 'net' ? 0.9 : 0.55, kind === 'net' ? 450 : 160);
     if (!G || G.auto || !SFX.on || !SFX.ctx) return;
     const c = SFX.ctx, t = c.currentTime;
     try {
@@ -16167,6 +16186,7 @@ const Game2D = (() => {
     addEventListener('resize', resize);
     addEventListener('keydown', onKey);
     addEventListener('keyup', onKey);
+    padStart();
     addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVis);
     root.querySelector('#g2-pause').addEventListener('click', () => togglePause());
@@ -16359,6 +16379,37 @@ const Game2D = (() => {
       else if (I.shootDown) { I.shootDown = false; I.shoot = true; }
     }
   }
+  // ---------- game controller (PS5 DualSense, PS4, Xbox, generic): the standard mapping, FIFA-like buttons.
+  // Each button "presses" the same key the keyboard uses, so every situation (penalties, set pieces, menus of the match) works.
+  const PAD_MAP = { 0: 'j', 1: 'k', 2: 'i', 3: 'l', 4: 'q', 5: 'o', 6: 'u', 7: 'shift', 8: 'g', 9: 'p', 10: 'h', 11: 'v', 12: 'arrowup', 13: 'arrowdown', 14: 'arrowleft', 15: 'arrowright' };
+  const padPrev = {}; let padRaf = 0, padStick = false;
+  function padKey(k, down) { onKey({ type: down ? 'keydown' : 'keyup', key: k === 'shift' ? 'Shift' : k, repeat: false, preventDefault() {} }); }
+  function rumble(strong, ms) {
+    try { for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) if (gp && gp.vibrationActuator && gp.vibrationActuator.playEffect) gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong * 1.2) }); } catch (e) { /* no rumble */ }
+  }
+  function padTick() {
+    padRaf = 0;
+    if (!G || !root) return;
+    const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+    for (const gp of pads.slice(0, 1)) {
+      const id = gp.index;
+      const prev = padPrev[id] || (padPrev[id] = {});
+      gp.buttons.forEach((b, i) => {
+        const k = PAD_MAP[i]; if (!k) return;
+        const on = i === 6 || i === 7 ? b.value > 0.35 : b.pressed;
+        if (on !== !!prev[i]) { prev[i] = on; padKey(k, on); }
+      });
+      // left stick: analogue, like the touch joystick (a light push walks, a full one runs)
+      const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, mag = Math.hypot(ax, ay);
+      if (!G.paused) {
+        if (mag > 0.22) { const s = Math.min(1, (mag - 0.22) / 0.7) / mag; G.input.jx = ax * s; G.input.jy = ay * s; padStick = true; }
+        else if (padStick) { G.input.jx = 0; G.input.jy = 0; padStick = false; }
+      }
+    }
+    padRaf = requestAnimationFrame(padTick);
+  }
+  function padStart() { if (!padRaf && navigator.getGamepads) padRaf = requestAnimationFrame(padTick); }
+
   function onKey(e) {
     if (!G) return;
     const down = e.type === 'keydown';
