@@ -9207,7 +9207,7 @@ function portraitSvg(p, o = {}) {
 // card tier from the overall, as in the card games: bronze, silver, gold, special
 const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu');
 // look of the players in the lineup: 'fig' = the little player with the rating beside and the name below, 'card' = FIFA-style card, 'list' = rows
-if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t) };
+if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
 const luStyle = () => (UIPREF.luStyle === 'card' || UIPREF.luStyle === 'list' ? UIPREF.luStyle : UIPREF.luList === true ? 'list' : 'fig');
 function fifaCard(p, o = {}) {
   const pos = o.pos || p.p, ovr = o.ovr != null ? o.ovr : p.o, t = S.teams[p.t];
@@ -12289,6 +12289,12 @@ const G3D = (() => {
   // camera: same orientation as the 2D view (screen "up" = world -x in landscape, world -y in portrait) so that the controls keep working
   const camS = { init: false, x: 0, z: 0, zoom: 1, lead: 0 };
   function setCamera(c, b, dt) {
+    if (PH) { // news photo: a fixed, long-lens camera
+      cam.fov = PH.fov || 30; cam.aspect = W / Math.max(1, H); cam.position.set(PH.p[0], PH.p[1], PH.p[2]); cam.lookAt(PH.t[0], PH.t[1], PH.t[2]);
+      cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+      sun.position.set(PH.t[0] + 22, 55, PH.t[2] + 14); sun.target.position.set(PH.t[0], 0, PH.t[2]); sun.target.updateMatrixWorld();
+      return;
+    }
     const f = c.landscape ? { x: -1, z: 0 } : { x: 0, z: -1 };
     const pitch = c.landscape ? 0.58 : 0.78, fov = 42;
     // target on the ground: the 2D camera (set pieces, replays, goals) or the ball itself during open play
@@ -12368,7 +12374,32 @@ const G3D = (() => {
   }
   function hashK(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
 
-  return { enabled, init, dispose, resize, frame, project, scaleAt, get on() { return !!R; } };
+  // ---------------------------------------------------------------- news photos: the same stadium and players, rendered off screen
+  let PH = null, photoHost = null, photoIdle = null;
+  function shoot(dims, ents, b, pc, w = 960, h = 600) {
+    if (R && !photoHost) return null; // a match is being played in 3D: not now
+    clearTimeout(photoIdle);
+    if (!R) {
+      photoHost = document.createElement('div');
+      Object.assign(photoHost.style, { position: 'fixed', left: '-20000px', top: '0', width: w + 'px', height: h + 'px', pointerEvents: 'none', overflow: 'hidden' });
+      const c2 = document.createElement('canvas'); photoHost.appendChild(c2); document.body.appendChild(photoHost);
+      init(c2, dims);
+    }
+    D = dims; W = w; H = h; R.setPixelRatio(1); R.setSize(w, h, false);
+    PH = pc;
+    const c = { landscape: false, x: pc.t[0], y: pc.t[2], visUp: 20, follow: false, shake: 0, board: null };
+    // a few frames so the poses settle (the kick and the run read their phase from the time), then the shot
+    const steps = pc.steps || [[0, 0.016], [0.05, 0.05], [0.1, 0.05], [pc.at || 0.17, 0.2]];
+    for (const [t, dt] of steps) frame(c, ents, b, dt, (pc.t0 || 0) + t, pc.net || null);
+    let url = null;
+    try { url = cv3.toDataURL('image/jpeg', 0.86); } catch (e) { url = null; }
+    PH = null;
+    photoIdle = setTimeout(shootDone, 15000); // keep the stadium built for a while: news come in batches
+    return url;
+  }
+  function shootDone() { clearTimeout(photoIdle); if (photoHost) { const h = photoHost; photoHost = null; dispose(); h.remove(); } }
+
+  return { enabled, init: (cv, dims) => { shootDone(); return init(cv, dims); }, dispose, resize, frame, project, scaleAt, shoot, shootDone, get on() { return !!R; }, get photo() { return !!photoHost; } };
 })();
 try { window.__G3D = G3D; } catch (e) { /* node */ }
 
@@ -17280,36 +17311,47 @@ const Game2D = (() => {
       ctx.beginPath(); ctx.ellipse(X - sd.x * s * 0.9, Y - sd.y * s * 0.35 + s * 0.04, s * (0.5 + 0.9 * ext), s * 0.1, Math.atan2(sd.y * 0.4, sd.x), 0, Math.PI * 2); ctx.fill();
       ctx.save(); ctx.translate(X, Y - s * 0.02); ctx.rotate(flip ? a0 - Math.PI : a0); if (flip) ctx.scale(-1, 1);
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      const hip = { x: 0.05, y: -0.2 - 0.06 * (1 - drop) };
-      // far arm (up and forward for balance)
-      L(-0.72, -0.52 - 0.12 * (1 - drop), -0.4, -0.95, 0.12, p.skin); L(-0.8, -0.5, -0.55, -0.74, 0.19, kit.sleeve || kit.shirt);
-      // bent leg under the body
-      L(hip.x, hip.y, 0.5, -0.42, 0.2, p.skin); L(0.5, -0.42, 0.05, -0.1, 0.19, kit.socks);
-      ctx.fillStyle = '#16181a'; ctx.beginPath(); ctx.ellipse(-0.02 * s, -0.07 * s, s * 0.14, s * 0.08, 0.4, 0, Math.PI * 2); ctx.fill();
-      // torso, leaning back
-      ctx.save(); ctx.translate(-0.5 * s, -0.34 * s); ctx.rotate(0.3);
-      ctx.fillStyle = kit.shirt; rr(-0.52 * s, -0.28 * s, 1.04 * s, 0.56 * s, 0.2 * s); ctx.fill();
-      const tg2 = ctx.createLinearGradient(0, -0.28 * s, 0, 0.28 * s); tg2.addColorStop(0, 'rgba(255,255,255,0.22)'); tg2.addColorStop(1, 'rgba(0,0,0,0.28)');
-      ctx.fillStyle = tg2; rr(-0.52 * s, -0.28 * s, 1.04 * s, 0.56 * s, 0.2 * s); ctx.fill(); ctx.strokeStyle = ol; ctx.lineWidth = lw; ctx.stroke();
-      ctx.fillStyle = kit.trim; ctx.fillRect(-0.18 * s, -0.28 * s, 0.07 * s, 0.56 * s);
-      ctx.fillStyle = kit.shorts; rr(0.3 * s, -0.28 * s, 0.34 * s, 0.56 * s, 0.1 * s); ctx.fill();
+      // side-on: hip low, the near leg stretched along the grass to the ball, the far leg bent under, the body leaning back
+      // on the supporting hand, the free arm up for balance, head up looking at the ball
+      const P = (x, y) => [x * s, y * s];
+      const limb = (pts, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = s * w; ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q[0] * s, q[1] * s)); ctx.stroke(); };
+      const hip = [0.02, -0.3 - 0.12 * (1 - drop)], tor = [-0.36, -0.66], neck = [hip[0] + tor[0], hip[1] + tor[1]];
+      const head = [neck[0] - 0.04, neck[1] - 0.36];
+      // far arm: raised behind for balance
+      limb([neck, [-0.28 + neck[0] * 0.4, neck[1] - 0.32], [-0.05 + neck[0] * 0.3, neck[1] - 0.58]], 0.12, p.skin);
+      limb([neck, [neck[0] + 0.05, neck[1] - 0.22]], 0.2, kit.sleeve || kit.shirt);
+      // far leg: knee up, shin folded back under the body
+      const kB = [hip[0] + 0.28, hip[1] - 0.3], fB = [hip[0] - 0.22, -0.12];
+      limb([hip, kB], 0.22, shade(p.skin, -0.12)); limb([kB, fB], 0.19, shade(kit.socks, -0.18));
+      ctx.fillStyle = '#16181a'; ctx.beginPath(); ctx.ellipse((fB[0] - 0.08) * s, (fB[1] + 0.02) * s, s * 0.15, s * 0.08, 0.2, 0, Math.PI * 2); ctx.fill();
+      // shorts and torso, leaning back
+      ctx.save(); ctx.translate(...P(hip[0] + tor[0] * 0.5, hip[1] + tor[1] * 0.5)); ctx.rotate(Math.atan2(tor[1], tor[0]) + Math.PI);
+      const tl = Math.hypot(tor[0], tor[1]) * s;
+      ctx.fillStyle = kit.shirt; rr(-tl * 0.62, -0.31 * s, tl * 1.12, 0.62 * s, 0.22 * s); ctx.fill();
+      const tg2 = ctx.createLinearGradient(0, -0.31 * s, 0, 0.31 * s); tg2.addColorStop(0, 'rgba(255,255,255,0.22)'); tg2.addColorStop(1, 'rgba(0,0,0,0.26)');
+      ctx.fillStyle = tg2; rr(-tl * 0.62, -0.31 * s, tl * 1.12, 0.62 * s, 0.22 * s); ctx.fill(); ctx.strokeStyle = ol; ctx.lineWidth = lw; ctx.stroke();
+      ctx.fillStyle = kit.trim; ctx.fillRect(-tl * 0.1, -0.31 * s, 0.07 * s, 0.62 * s);
+      ctx.fillStyle = kit.shorts; rr(-tl * 0.72, -0.31 * s, 0.36 * s, 0.62 * s, 0.12 * s); ctx.fill(); ctx.strokeStyle = ol; ctx.stroke();
       ctx.restore();
-      // head, looking at the ball
-      const hh = { x: -1.12, y: -0.62 };
-      ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(hh.x * s, hh.y * s, s * 0.4, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = ol; ctx.lineWidth = lw; ctx.stroke();
-      ctx.fillStyle = p.hair; ctx.beginPath(); ctx.arc(hh.x * s - 0.04 * s, hh.y * s - 0.05 * s, s * 0.41, Math.PI * 0.85, Math.PI * 1.95); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse((hh.x + 0.2) * s, (hh.y + 0.02) * s, s * 0.09, s * 0.1, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc((hh.x + 0.24) * s, (hh.y + 0.03) * s, s * 0.05, 0, Math.PI * 2); ctx.fill();
-      // near arm propping on the ground behind
-      L(-0.85, -0.5, -1.3, -0.08, 0.12, p.skin); L(-0.82, -0.5, -1.05, -0.28, 0.19, kit.sleeve || kit.shirt);
-      // stretched leg: thigh, sock with its band, boot with studs, reaching for the ball
-      const fxl = hip.x + 1.2 * ext, fyl = -0.1 - 0.05 * ext;
-      L(hip.x, hip.y, hip.x + 0.55 * ext, hip.y + (fyl - hip.y) * 0.5, 0.21, p.skin);
-      L(hip.x + 0.5 * ext, hip.y + (fyl - hip.y) * 0.45, fxl, fyl, 0.2, kit.socks);
-      L(hip.x + 0.72 * ext, hip.y + (fyl - hip.y) * 0.6, hip.x + 0.84 * ext, hip.y + (fyl - hip.y) * 0.7, 0.2, kit.trim);
-      ctx.fillStyle = '#16181a'; ctx.beginPath(); ctx.ellipse((fxl + 0.12) * s, (fyl + 0.02) * s, s * 0.2, s * 0.11, -0.1, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#d8d8d8'; for (let i = 0; i < 3; i++) ctx.fillRect((fxl + 0.02 + i * 0.1) * s, (fyl + 0.08) * s, s * 0.04, s * 0.05);
+      // head, up, eyes on the ball
+      ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(head[0] * s, head[1] * s, s * 0.4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = ol; ctx.lineWidth = lw; ctx.stroke();
+      ctx.fillStyle = p.hair; ctx.beginPath(); ctx.arc(head[0] * s - 0.05 * s, head[1] * s - 0.06 * s, s * 0.41, Math.PI * 0.9, Math.PI * 1.9); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse((head[0] + 0.2) * s, (head[1] + 0.02) * s, s * 0.1, s * 0.11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc((head[0] + 0.25) * s, (head[1] + 0.03) * s, s * 0.05, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = s * 0.035; ctx.beginPath(); ctx.moveTo((head[0] + 0.12) * s, (head[1] - 0.12) * s); ctx.lineTo((head[0] + 0.32) * s, (head[1] - 0.08) * s); ctx.stroke(); // brow: effort
+      // near arm: hand flat on the grass behind, taking the weight
+      const hand = [neck[0] - 0.42, -0.06];
+      limb([neck, [neck[0] - 0.3, neck[1] + 0.3], hand], 0.12, p.skin);
+      limb([neck, [neck[0] - 0.16, neck[1] + 0.17]], 0.2, kit.sleeve || kit.shirt);
+      ctx.fillStyle = p.skin; ctx.beginPath(); ctx.ellipse(hand[0] * s, hand[1] * s, s * 0.09, s * 0.05, 0, 0, Math.PI * 2); ctx.fill();
+      // near leg: straight along the ground, studs showing, reaching the ball
+      const kn = [hip[0] + 0.62 * ext, hip[1] + 0.1 * ext], ft = [hip[0] + 1.25 * ext, -0.14];
+      limb([hip, kn], 0.24, p.skin); limb([kn, ft], 0.21, kit.socks);
+      limb([[kn[0] + (ft[0] - kn[0]) * 0.18, kn[1] + (ft[1] - kn[1]) * 0.18], [kn[0] + (ft[0] - kn[0]) * 0.3, kn[1] + (ft[1] - kn[1]) * 0.3]], 0.21, kit.trim);
+      ctx.fillStyle = '#16181a'; ctx.beginPath(); ctx.ellipse((ft[0] + 0.14) * s, (ft[1] - 0.02) * s, s * 0.21, s * 0.11, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d8d8d8'; for (let i = 0; i < 3; i++) ctx.fillRect((ft[0] + 0.02 + i * 0.1) * s, (ft[1] + 0.06 - i * 0.025) * s, s * 0.04, s * 0.05);
+      // turf thrown up in front of the boot
+      ctx.fillStyle = 'rgba(120,170,70,0.75)'; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc((ft[0] + 0.3 + i * 0.09) * s, (ft[1] - 0.05 - (i % 3) * 0.08) * s, s * (0.035 + (i % 2) * 0.02), 0, Math.PI * 2); ctx.fill(); }
       ctx.lineCap = 'butt';
       ctx.restore(); ctx.globalAlpha = 1;
       return;
@@ -17597,7 +17639,275 @@ const Game2D = (() => {
     dot(G.ball.x, G.ball.y, r * 0.85, '#ffffff');
   }
 
-  return { start, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, get _G() { return G; } };
+  // ---------- news photo of a play: the real 3D players (faces, kits, numbers) in the stadium, frozen at the moment
+  // spec: { kind: 'shot'|'header'|'save'|'celebrate'|'freekick'|'penalty', h, a (home/away team ids), att (team that acts), pid (player), seed }
+  function lookOf(p) {
+    const h = hashStr(p.n + '|' + p.id), si = DARK.has(p.nat) ? 3 + (h % 3) : MIXED.has(p.nat) ? h % 6 : h % 3;
+    return { skin: SKINS[si], hair: HAIRS[(h >> 6) % HAIRS.length], hs: (h >> 11) % 5, hgt: p.h || 180 };
+  }
+  function photo(spec) {
+    if (!window.THREE || typeof G3D === 'undefined' || !G3D.shoot) return null;
+    const hT = S.teams[spec.h], aT = S.teams[spec.a]; if (!hT || !aT) return null;
+    const kits = makeKits(hT, aT), gks = [gkKitFor(0, kits), gkKitFor(1, kits)];
+    const attSide = spec.att === aT.id ? 1 : 0, defSide = 1 - attSide, attT = attSide ? aT : hT, defT = attSide ? hT : aT;
+    let sd = (spec.seed || 1) >>> 0; const rr = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const squad = (t) => Object.values(S.players).filter((p) => p.t === t.id && !p.inj).sort((x, y) => y.o - x.o);
+    const pick = (t, pos, not) => squad(t).find((p) => pos.includes(p.p) && !(not || []).includes(p.id)) || squad(t).find((p) => !(not || []).includes(p.id));
+    const star = spec.pid && S.players[spec.pid] ? S.players[spec.pid] : pick(attT, ['ST', 'CF', 'LW', 'RW', 'CAM']);
+    if (!star) return null;
+    const used = [star.id];
+    const ent = (p, side, o) => { const L = lookOf(p); used.push(p.id); return Object.assign({ key: 'ph' + p.id, x: 34, y: 10, dx: 0, dy: -1, vx: 0, vy: 0, kit: p.p === 'GK' && o && o.gk ? gks[side] : kits[side],
+      skin: L.skin, hair: L.hair, hs: L.hs, beard: false, num: p.num || 9, name: p.s || p.n, hgt: L.hgt, gk: false, lookX: 34, lookY: 0, lookUp: false, slide: -1, fall: 0, kick: 0, kickFoot: 1, jump: 0, side }, o || {}); };
+    const gkP = pick(defT, ['GK']), myGK = pick(attT, ['GK']);
+    const E = [], B = { x: 34, y: 0, z: 0.11, vx: 0, vy: 0, spin: 0, free: true };
+    let pc;
+    const k = spec.kind;
+    const dimsSp = [G_SP && G_SP.tag, 'ULTRA ESPORTE', 'ULTRA MANAGER', 'GUARANÁ GOLAÇO'].filter(Boolean);
+    if (k === 'shot' || k === 'penalty') {
+      const sx = k === 'penalty' ? 34 : 34 + (rr() - 0.5) * 12, sy = k === 'penalty' ? 11 : 14 + rr() * 6, left = rr() < 0.5;
+      const bx = 34 + (left ? -1 : 1) * (2.6 + rr() * 0.8), bz = 0.5 + rr() * 1.6;
+      E.push(ent(star, attSide, { x: sx, y: sy, dx: (34 - sx) * 0.05, dy: -1, kick: 1, kickPow: 24, kickVz: 2, lookX: sx, lookY: sy - 2 }));
+      if (gkP) E.push(ent(gkP, defSide, { gk: true, x: 34 + (left ? -0.6 : 0.6), y: 0.7, dx: 0, dy: 1, dive: { dir: left ? 1 : -1, rot: 1, reach: 1, up: 0.25 + bz * 0.25 }, lookX: bx, lookY: 0 }));
+      if (k === 'shot') { const d1 = pick(defT, ['CB', 'LB', 'RB', 'CDM'], used), sv0 = left ? -1 : 1; if (d1) E.push(ent(d1, defSide, { x: sx - sv0 * 2.1, y: sy + 0.9, dx: sv0 * 0.7, dy: -0.7, vx: sv0 * 3, vy: -3, slide: 0.55, lookX: sx, lookY: sy })); }
+      // the strike, seen from in front and to the side (his face, the ball leaving the boot)
+      B.x = sx + (34 - sx) * 0.03 + (left ? -0.25 : 0.25); B.y = sy - 1.1; B.z = 0.32; B.vx = (bx - sx) * 2; B.vy = -28;
+      const sv = left ? -1 : 1; pc = { p: [sx + sv * 3.3, 1.1, sy - 3.5], t: [sx - sv * 0.5, 0.95, sy + 0.2], fov: 32, at: 0.19 };
+    } else if (k === 'header') {
+      const hx = 34 + (rr() - 0.5) * 6, hy = 5.5 + rr() * 3;
+      E.push(ent(star, attSide, { x: hx, y: hy, dx: 0, dy: -1, jump: 0.62, lookUp: true, lookX: hx, lookY: hy - 1 }));
+      const d1 = pick(defT, ['CB'], used); if (d1) E.push(ent(d1, defSide, { x: hx - 0.75, y: hy + 0.6, dx: 0.3, dy: -1, jump: 0.4, lookUp: true, lookX: hx, lookY: hy }));
+      const d2 = pick(defT, ['CB', 'LB', 'RB'], used); if (d2) E.push(ent(d2, defSide, { x: hx - 2.6, y: hy + 1.8, dx: 0.4, dy: -1, vx: 1.5, vy: -3, lookX: hx, lookY: hy }));
+      if (gkP) E.push(ent(gkP, defSide, { gk: true, x: 34 + (hx > 34 ? -1 : 1), y: 1.2, dx: 0, dy: 1, gkReady: true, lookX: hx, lookY: hy, lookUp: true }));
+      B.x = hx; B.y = hy - 0.45; B.z = 2.05;
+      pc = { p: [hx + 4.4, 1.45, hy - 3.4], t: [hx - 0.2, 2.05, hy + 0.4], fov: 32 };
+    } else if (k === 'save') {
+      const keeper = spec.pid && S.players[spec.pid] && S.players[spec.pid].p === 'GK' ? S.players[spec.pid] : pick(attT, ['GK']); // here "att" is the keeper's side
+      const right = rr() < 0.5, bx = 34 + (right ? 3.1 : -3.1), bz = 1.5 + rr() * 0.6;
+      E.push(ent(keeper, attSide, { gk: true, x: 34 + (right ? 1.2 : -1.2), y: 0.8, dx: 0, dy: 1, dive: { dir: right ? -1 : 1, rot: 1, reach: 1, up: 0.35 + bz * 0.25 }, lookX: bx, lookY: 0 }));
+      const sh = pick(defT, ['ST', 'LW', 'RW', 'CAM'], used); if (sh) E.push(ent(sh, defSide, { x: 34 - (right ? 4 : -4), y: 17, dx: 0, dy: -1, vx: 0, vy: -2, lookX: bx, lookY: 0 }));
+      B.x = 34 + (right ? 3.4 : -3.4); B.y = 0.75; B.z = bz + 0.25;
+      pc = { p: [34 - (right ? 3.5 : -3.5), 1.05, 7.2], t: [34 + (right ? 1.9 : -1.9), 1.3, 0.6], fov: 36 };
+    } else if (k === 'celebrate') {
+      const cx = 61, cy = 5.5;
+      E.push(ent(star, attSide, { x: cx, y: cy, dx: 0.85, dy: -0.5, vx: 5.5, vy: -3.2, arms: 'cheer', jump: 0.12, lookX: cx + 6, lookY: cy - 3 }));
+      const m1 = pick(attT, ['CM', 'CAM', 'LW', 'RW', 'ST'], used), m2 = pick(attT, ['CB', 'LB', 'RB', 'CM'], used);
+      if (m1) E.push(ent(m1, attSide, { x: cx - 3.2, y: cy + 2.2, dx: 0.8, dy: -0.4, vx: 6, vy: -2.5, arms: 'up', lookX: cx, lookY: cy }));
+      if (m2) E.push(ent(m2, attSide, { x: cx - 5.5, y: cy + 4.5, dx: 0.8, dy: -0.5, vx: 6, vy: -3, lookX: cx, lookY: cy }));
+      pc = { p: [cx + 4.1, 1.3, cy - 2.0], t: [cx - 0.6, 1.35, cy + 0.9], fov: 31, net: { top: true, t: 1 } };
+      B.x = 34; B.y = 0.4; B.z = 0.12;
+    } else if (k === 'freekick') {
+      const fx = 34 + (rr() - 0.5) * 10, fy = 22 + rr() * 4, left = fx > 34;
+      E.push(ent(star, attSide, { x: fx, y: fy, dx: (34 - fx) * 0.04, dy: -1, kick: 1, kickPow: 22, kickVz: 5, lookX: 34, lookY: 0 }));
+      const wx = 34 + (fx - 34) * 0.55, wy = fy - 9.15;
+      for (let i = 0; i < 4; i++) { const w = pick(defT, ['CB', 'CDM', 'CM', 'ST', 'LB', 'RB'], used); if (w) E.push(ent(w, defSide, { x: wx - 1.05 + i * 0.7 + (left ? -0.4 : 0.4), y: wy, dx: 0, dy: 1, jump: 0.35, arms: null, lookX: fx, lookY: fy, lookUp: true })); }
+      if (gkP) E.push(ent(gkP, defSide, { gk: true, x: 34 + (left ? 0.8 : -0.8), y: 0.9, dx: 0, dy: 1, gkReady: true, lookX: fx, lookY: fy }));
+      B.x = (fx + wx) / 2 - (left ? 1 : -1) * 0.5; B.y = (fy + wy) / 2 - 1.5; B.z = 2.7;
+      pc = { p: [fx + (left ? 3.2 : -3.2), 1.35, fy + 2.6], t: [(fx + 34) / 2, 1.55, fy - 7], fov: 38, at: 0.24 };
+    }
+    if (!pc) return null;
+    const oldTid = G_SP.tid; G_SP.tid = [hT.id, aT.id];
+    let url = null;
+    try { url = G3D.shoot({ PW, PL, EX: 22, BOX_W, BOX_D, GOAL_W, GOAL_H, SPONSORS: dimsSp.concat(SPONSORS).slice(0, 8) }, E, B, pc, spec.w || 960, spec.h2 || 600); } catch (e) { console.error('photo', e); url = null; }
+    G_SP.tid = oldTid;
+    return url;
+  }
+
+  // ---------- the same news photo in the 2D look: the match itself (stadium texture, sprites, kits, names), frozen and zoomed in
+  function photo2d(spec) {
+    if (G && root) return null; // a match is on screen
+    const hT = S.teams[spec.h], aT = S.teams[spec.a]; if (!hT || !aT) return null;
+    const keepers = spec.kind === 'save';
+    const attId = keepers ? (spec.att === hT.id ? aT.id : hT.id) : spec.att; // the side that attacks the top goal (team 0)
+    const sv = { G, cv, ctx, TEX, D3, user: S.user && S.user.team, date: S.date };
+    let url = null;
+    try {
+      if (S.user) S.user.team = attId;
+      const m = { id: 'ph2d', h: hT.id, a: aT.id, c: 0, d: S.date, r: 0, fr: true };
+      const st = startMatchState(m, { user: attId });
+      create(m, st, { minutes: 6 });
+      cv = document.createElement('canvas'); cv.width = spec.w || 960; cv.height = spec.h2 || 600; ctx = cv.getContext('2d'); TEX = null; D3 = false;
+      G.state = 'play'; G.restartHold = false; G.time = 40; G.orgs = G.orgs || [];
+      let sd = (spec.seed || 1) >>> 0; const rr = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+      const A = G.players.filter((p) => p.team === 0 && !p.out), Dd = G.players.filter((p) => p.team === 1 && !p.out);
+      const by = (L, pos, not) => L.find((p) => pos.includes(p.p.p) && !(not || []).includes(p)) || L.find((p) => !p.gk && !(not || []).includes(p));
+      const gkOf = (L) => L.find((p) => p.gk);
+      const star = (spec.pid && G.players.find((p) => p.pid === spec.pid)) || by(A, ['ST', 'CF', 'LW', 'RW', 'CAM']);
+      const b = G.ball; Object.assign(b, { owner: null, vx: 0, vy: 0, vz: 0, z: 0 });
+      const put = (p, o) => { if (p) Object.assign(p, { vx: 0, vy: 0, wx: 0, wy: 0, kickT: 0, slide: 0, fall: 0, diveT: 0, dv: null, jmp: 0, gz: 0 }, o); };
+      // the rest of the players: around the action, as in the match
+      // everyone out of the picture first (further up the pitch), then a couple of players near the action
+      G.players.forEach((p) => { if (!p.gk) put(p, { x: p.x, y: 34 + rr() * 30, dx: 0, dy: p.team === 0 ? -1 : 1 }); });
+      const ring = (L, cx, cy, r, n = 2) => L.filter((p) => !p.gk).slice(-n).forEach((p, i) => { const a = (i / n) * Math.PI + rr() * 1.2 - 0.6; put(p, { x: clamp(cx + Math.cos(a) * r, 2, PW - 2), y: clamp(cy + Math.abs(Math.sin(a)) * r * 0.8, 2, PL - 2), dx: (cx - p.x) * 0.05, dy: p.team === 0 ? -1 : 1, vx: 0, vy: p.team === 0 ? -2 : 2 }); });
+      const k = spec.kind;
+      let cam = { x: 34, y: 12 }, zoom = 2.6;
+      const gk1 = gkOf(Dd), gk0 = gkOf(A);
+      if (k === 'shot' || k === 'penalty') {
+        const sx = k === 'penalty' ? 34 : 34 + (rr() - 0.5) * 12, sy = k === 'penalty' ? 11 : 14 + rr() * 6, left = rr() < 0.5, bx = 34 + (left ? -1 : 1) * 2.9;
+        ring(A, sx, sy + 6, 7, 1); { const d1 = by(Dd, ['CB', 'CDM', 'LB', 'RB'], [gk1]); put(d1, { x: sx + (sx > 34 ? -3 : 3), y: sy - 2.2, dx: (sx > 34 ? 1 : -1) * 0.6, dy: 0.8, slide: 0.3 }); }
+        put(star, { x: sx, y: sy, dx: (34 - sx) * 0.05, dy: -1, kickT: 0.1 });
+        put(gk1, { x: 34 + (left ? -0.7 : 0.7), y: 0.9, dx: 0, dy: 1, diveT: 0.8, dv: { t: 0.45 }, diveDir: left ? -1 : 1, gz: 0.4 });
+        Object.assign(b, { x: bx, y: 0.6, z: 1.3, vx: 0, vy: -20 });
+        cam = { x: (sx + 34) / 2, y: sy * 0.45 + 0.5 }; zoom = 2.3;
+      } else if (k === 'header') {
+        const hx = 34 + (rr() - 0.5) * 6, hy = 5.5 + rr() * 3;
+        ring(A, hx, hy + 5, 6, 1); ring(Dd, hx, hy + 2, 4, 1);
+        put(star, { x: hx, y: hy, dx: 0, dy: -1, jmp: 0.4 });
+        const d1 = by(Dd, ['CB'], [gk1]); put(d1, { x: hx - 0.7, y: hy + 0.5, dx: 0.3, dy: 1, jmp: 0.45 });
+        put(gk1, { x: 34, y: 1.3, dx: 0, dy: 1 });
+        Object.assign(b, { x: hx + 0.2, y: hy - 0.6, z: 2.3 });
+        cam = { x: hx, y: hy - 1 }; zoom = 2.8;
+      } else if (k === 'save') {
+        // the keeper is team 1 here (he defends the top goal); the shooter is team 0
+        const right = rr() < 0.5, bx = 34 + (right ? 3.2 : -3.2);
+        ring(Dd, 34, 9, 5, 1);
+        const keeper = (spec.pid && Dd.find((p) => p.pid === spec.pid)) || gk1;
+        put(keeper, { x: 34 + (right ? 1.4 : -1.4), y: 0.9, dx: 0, dy: 1, diveT: 0.8, dv: { t: 0.45 }, diveDir: right ? 1 : -1, gz: 0.6 });
+        const sh = by(A, ['ST', 'LW', 'RW', 'CAM']); put(sh, { x: 34 - (right ? 3 : -3), y: 17, dx: 0, dy: -1, vx: 0, vy: -1 });
+        Object.assign(b, { x: bx, y: 0.7, z: 1.9 });
+        cam = { x: 34, y: 5 }; zoom = 2.6;
+      } else if (k === 'celebrate') {
+        const cx = 60, cy = 7;
+                put(star, { x: cx, y: cy, dx: 0.85, dy: -0.5 });
+        A.filter((p) => p !== star && !p.gk).slice(0, 4).forEach((p, i) => put(p, { x: cx - 3 - i * 2.2, y: cy + 2 + i * 1.6, dx: 0.85, dy: -0.4, vx: 5, vy: -2 }));
+        G.state = 'goal'; G.celebr = { kind: spec.cel || 'sky', scorer: star, t0: G.time - 0.6 }; G.net = { top: true, t: 1 };
+        Object.assign(b, { x: 34, y: -0.6, z: 0 });
+        cam = { x: cx - 3, y: cy + 1 }; zoom = 2.6;
+      } else if (k === 'freekick') {
+        const fx = 34 + (rr() - 0.5) * 10, fy = 22 + rr() * 4, wx = 34 + (fx - 34) * 0.55, wy = fy - 9.15;
+        ring(A, fx, fy - 12, 5, 2);
+        put(star, { x: fx, y: fy, dx: (34 - fx) * 0.04, dy: -1, kickT: 0.1 });
+        Dd.filter((p) => !p.gk).slice(0, 4).forEach((p, i) => put(p, { x: wx - 1.05 + i * 0.7, y: wy, dx: 0, dy: 1, jmp: 0.4, wall: true }));
+        Dd.filter((p) => !p.gk).slice(4, 6).forEach((p, i) => put(p, { x: 26 + i * 14, y: 5 + i * 2, dx: 0, dy: 1 }));
+        put(gk1, { x: 34, y: 1, dx: 0, dy: 1 });
+        Object.assign(b, { x: (fx + wx) / 2, y: (fy + wy) / 2 - 1.5, z: 2.8 });
+        cam = { x: (fx + 34) / 2, y: fy * 0.55 }; zoom = 2.0;
+      }
+      G.cam = cam; G.camZoom = zoom; G.ctrl = null;
+      draw();
+      url = cv.toDataURL('image/jpeg', 0.88);
+    } catch (e) { console.error('photo2d', e); url = null; }
+    finally { G = sv.G; cv = sv.cv; ctx = sv.ctx; TEX = sv.TEX; D3 = sv.D3; if (S.user) S.user.team = sv.user; S.date = sv.date; }
+    return url;
+  }
+
+  // ---------- "photo" of a play, side-on like a TV shot: drawn stadium behind (crowd, LED boards, goal), our 2D players in front, big
+  function sceneBg(o) {
+    const W = 640, H = 400, id = 'sb' + ((o.seed || 1) % 1e6);
+    let sd = (o.seed || 1) >>> 0; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const hc = o.c1, hc2 = o.c2 || '#ffffff', ac = o.a1 || '#888';
+    const crowdC = [hc, hc, hc2, hc, '#f1f1f1', '#2a2a2a', '#d9a066', '#8a5a3a', ac];
+    let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 1.5}" height="${H * 1.5}"><defs>
+      <filter id="${id}b" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.6"/></filter><filter id="${id}b2"><feGaussianBlur stdDeviation="1.1"/></filter>
+      <linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${o.night ? '#2f8a2c' : '#47a63c'}"/><stop offset="1" stop-color="${o.night ? '#1d6a22' : '#2f8a2c'}"/></linearGradient>
+      <linearGradient id="${id}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${o.night ? '#05070d' : '#1a2230'}"/><stop offset="1" stop-color="${o.night ? '#141a26' : '#2b3646'}"/></linearGradient>
+      <pattern id="${id}n" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H8M0 0V8" stroke="#fff" stroke-opacity=".6" stroke-width=".9"/></pattern></defs>`;
+    let cr = `<rect width="${W}" height="215" fill="url(#${id}c)"/>`;
+    for (let y = 8; y < 212; y += 8) for (let x = (y % 16) / 2; x < W; x += 8) { if (R() < 0.08) continue; cr += `<circle cx="${(x + R() * 3).toFixed(1)}" cy="${(y + R() * 2).toFixed(1)}" r="${(3.2 + R()).toFixed(1)}" fill="${crowdC[Math.floor(R() * crowdC.length)]}" opacity="${(0.55 + R() * 0.35).toFixed(2)}"/>`; }
+    for (let k = 0; k < 8; k++) cr += `<circle cx="${(R() * W).toFixed(0)}" cy="${(20 + R() * 170).toFixed(0)}" r="${(4 + R() * 6).toFixed(1)}" fill="#fff" opacity="${(0.3 + R() * 0.4).toFixed(2)}"/>`;
+    if (o.banner) cr += `<rect x="150" y="120" width="340" height="40" fill="${hc}"/><rect x="150" y="120" width="340" height="5" fill="${hc2}"/><rect x="150" y="155" width="340" height="5" fill="${hc2}"/><text x="320" y="148" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="900" font-size="24" fill="${hc2}" textLength="310" lengthAdjust="spacingAndGlyphs">${esc(o.banner)}</text>`;
+    s += `<g filter="url(#${id}b)">${cr}</g>`;
+    const ads = (o.ads || ['ULTRA ESPORTE']).concat(['ULTRA ESPORTE', 'GUARANÁ GOLAÇO', 'VOLT', 'ULTRA MANAGER']).slice(0, 4);
+    const pal = [['#0b1d3d', '#fff'], ['#e30613', '#fff'], ['#f2c230', '#111'], ['#111', '#ffd34d']];
+    s += `<g filter="url(#${id}b2)">${ads.map((t, i) => `<rect x="${i * 160}" y="206" width="160" height="26" fill="${pal[i][0]}"/><text x="${i * 160 + 80}" y="225" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="900" font-size="16" fill="${pal[i][1]}" textLength="${Math.min(140, t.length * 9)}" lengthAdjust="spacingAndGlyphs">${esc(t)}</text>`).join('')}</g>`;
+    s += `<rect y="232" width="${W}" height="${H - 232}" fill="url(#${id}g)"/>`;
+    for (let i = -8; i < 10; i += 2) { const x0 = 320 + i * 60, x1 = 320 + i * 150; s += `<path d="M${x0} 232 L${x0 + 60} 232 L${x1 + 150} ${H} L${x1} ${H}Z" fill="#fff" opacity=".05"/>`; }
+    if (o.goal) { const { gx, gy, gw, gh } = o.goal;
+      s += `<path d="M${gx} ${gy} L${gx + gw} ${gy} L${gx + gw - 24} ${gy + 24} L${gx + 24} ${gy + 24}Z" fill="url(#${id}n)"/><rect x="${gx + 24}" y="${gy + 24}" width="${gw - 48}" height="${gh - 24}" fill="url(#${id}n)" opacity=".85"/>
+        <path d="M${gx} ${gy} L${gx + 24} ${gy + 24} M${gx + gw} ${gy} L${gx + gw - 24} ${gy + 24}" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+        <path d="M${gx} ${gy + gh} V${gy} H${gx + gw} V${gy + gh}" fill="none" stroke="#f4f4f4" stroke-width="6" stroke-linecap="round"/>
+        <line x1="0" y1="${gy + gh + 1}" x2="${W}" y2="${gy + gh + 1}" stroke="#fff" stroke-opacity=".7" stroke-width="2.5"/>`; }
+    return s + '</svg>';
+  }
+  function photoScene(spec) {
+    return new Promise((resolve) => {
+      if (G && root) return resolve(null);
+      const hT = S.teams[spec.h], aT = S.teams[spec.a]; if (!hT || !aT) return resolve(null);
+      const sv = { G, cv, ctx, TEX, D3, T, user: S.user && S.user.team, date: S.date };
+      const restore = () => { G = sv.G; cv = sv.cv; ctx = sv.ctx; TEX = sv.TEX; D3 = sv.D3; T = sv.T; if (S.user) S.user.team = sv.user; S.date = sv.date; };
+      try {
+        const attId = spec.att;
+        if (S.user) S.user.team = attId;
+        const m = { id: 'phsc', h: hT.id, a: aT.id, c: 0, d: S.date, r: 0, fr: true };
+        create(m, startMatchState(m, { user: attId }), { minutes: 6 });
+        const W = spec.w || 960, H = spec.h2 || 600;
+        cv = document.createElement('canvas'); cv.width = W; cv.height = H; ctx = cv.getContext('2d'); D3 = false;
+        G.state = 'play'; G.time = 40; G.landscape = false; G.ctrl = null; T = { a: 0, b: 0, c: 0, d: 0, e: W * 0.75, f: H * 0.4 }; // the players' idle lean looks towards the goal
+        const A = G.players.filter((p) => p.team === 0 && !p.out), Dd = G.players.filter((p) => p.team === 1 && !p.out);
+        const by = (L, pos) => L.find((p) => pos.includes(p.p.p)) || L.find((p) => !p.gk);
+        const star = (spec.pid && G.players.find((p) => p.pid === spec.pid)) || by(A, ['ST', 'CF', 'LW', 'RW', 'CAM']);
+        const gk = Dd.find((p) => p.gk), def = by(Dd, ['CB', 'CDM', 'LB', 'RB']);
+        const clean = (p, o) => Object.assign(p, { vx: 0, vy: 0, kickT: 0, slide: 0, fall: 0, diveT: 0, dv: null, jmp: 0, gz: 0, sk: null }, o);
+        const kt = KIT_REAL.get(hT), c1 = kt ? kt.home.shirt : hT.c1, c2 = kt ? kt.home.trim : hT.c2;
+        const kind = spec.kind || 'shot';
+        let sd = (spec.seed || 3) >>> 0; const rr = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+        const goal = kind === 'save' ? { gx: 90, gy: 70, gw: 470, gh: 230 } : kind === 'celebrate' ? null : kind === 'penalty' ? { gx: 300, gy: 140, gw: 270, gh: 128 } : { gx: 400, gy: 152, gw: 222, gh: 108 };
+        const ads = [G.spTag && G.spTag[0], G.spTag && G.spTag[1]].filter(Boolean);
+        const banner = kind === 'celebrate' ? (typeof clubMotto === 'function' ? clubMotto(attId) : '') : spec.banner;
+        const svg = sceneBg({ seed: spec.seed || 3, c1, c2, a1: (KIT_REAL.get(aT) || { home: { shirt: aT.c1 } }).home.shirt, ads, goal, night: spec.night, banner });
+        const img = new Image();
+        img.onload = () => {
+          try {
+            ctx.drawImage(img, 0, 0, W, H);
+            const k = W / 640, S2 = (v) => v * k / 1.5;
+            const ballAt = (x, y, r, tx, ty, bend = 40) => {
+              if (tx != null) { const gr = ctx.createLinearGradient(x, y, tx, ty); gr.addColorStop(0, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); ctx.strokeStyle = gr; ctx.lineWidth = r * 1.4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo((x + tx) / 2, Math.min(y, ty) - bend * k, tx, ty); ctx.stroke(); }
+              ctx.fillStyle = '#fafafa'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1.2; ctx.stroke();
+              ctx.fillStyle = '#222'; ctx.beginPath(); for (let i = 0; i < 5; i++) { const an = -Math.PI / 2 + i * Math.PI * 2 / 5; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(an) * r * 0.42, y + Math.sin(an) * r * 0.42); } ctx.closePath(); ctx.fill();
+            };
+            const X = (v) => v * k;
+            // the keeper always goes to the side the ball is going (he just doesn't get there)
+            const keeperTo = (gx, gy, s, dir, reach) => { if (!gk) return; clean(gk, { dx: dir, dy: 0, diveT: 0.8, dv: { t: 0.45 }, diveDir: dir, gz: reach }); drawPlayer(gk, X(gx), X(gy), S2(s)); };
+            const others = Dd.filter((p) => !p.gk && p !== def), mates = A.filter((p) => !p.gk && p !== star);
+            if (kind === 'shot') {
+              const bx = X(goal.gx + goal.gw - 30), by2 = X(goal.gy + 24);
+              keeperTo(goal.gx + goal.gw - 90, goal.gy + goal.gh - 4, 34, 1, 0.75);
+              ballAt(bx, by2, 9 * k, X(300), X(372));
+              if (def) { clean(def, { dx: -1, dy: 0, slide: 0.3 }); drawPlayer(def, X(470), X(356), S2(60)); }
+              clean(star, { dx: 1, dy: -0.15, kickT: 0.1 }); drawPlayer(star, X(235), X(392), S2(92));
+            } else if (kind === 'penalty') {
+              const right = rr() < 0.5, bx = X(right ? goal.gx + goal.gw - 26 : goal.gx + 26), by2 = X(goal.gy + goal.gh - 30);
+              keeperTo(goal.gx + goal.gw / 2 + (right ? 55 : -55), goal.gy + goal.gh - 2, 40, right ? 1 : -1, 0.3);
+              ballAt(bx, by2, 9 * k, X(320), X(360), 10);
+              clean(star, { dx: 0, dy: -1, kickT: 0.1 }); drawPlayer(star, X(250), X(394), S2(96));
+            } else if (kind === 'header') {
+              const hx = 250, hy = 330;
+              keeperTo(goal.gx + goal.gw - 80, goal.gy + goal.gh - 4, 34, 1, 0.55);
+              if (def) { clean(def, { dx: 1, dy: 0, jmp: 0.45 }); drawPlayer(def, X(hx + 70), X(hy + 4), S2(70)); }
+              clean(star, { dx: 1, dy: 0, jmp: 0.4 }); drawPlayer(star, X(hx), X(hy + 40), S2(88));
+              { const bx0 = X(hx + 30), by0 = X(hy - 200), gx1 = X(goal.gx + goal.gw - 40), gy1 = X(goal.gy + 30);
+                const gr = ctx.createLinearGradient(gx1, gy1, bx0, by0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,.55)');
+                ctx.strokeStyle = gr; ctx.lineWidth = 12 * k; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(bx0 + 14 * k, by0); ctx.quadraticCurveTo((bx0 + gx1) / 2, by0 - 12 * k, gx1 - 60 * k, gy1 - 6 * k); ctx.stroke();
+                ballAt(bx0 + 14 * k, by0, 9 * k); }
+            } else if (kind === 'save') {
+              // the keeper close to the camera, full stretch, the ball at his fingertips: out of the top corner
+              const keeper = (spec.pid && G.players.find((p) => p.pid === spec.pid)) || A.find((p) => p.gk);
+              if (keeper) { clean(keeper, { dx: 1, dy: 0, diveT: 0.8, dv: { t: 0.45 }, diveDir: 1, gz: 1.2 }); drawPlayer(keeper, X(330), X(330), S2(84)); }
+              ballAt(X(445), X(222), 11 * k, X(150), X(300), 0);
+            } else if (kind === 'celebrate') {
+              G.state = 'goal'; G.celebr = { kind: spec.cel || 'sky', scorer: star, t0: G.time - 0.6 };
+              mates.slice(0, 3).forEach((p, i) => { clean(p, { dx: 0, dy: 1, vx: 3, vy: 0 }); G.celebr.scorer = star; drawPlayer(p, X(150 + i * 170), X(330 + (i % 2) * 8), S2(52)); });
+              clean(star, { dx: 0, dy: 1 }); drawPlayer(star, X(320), X(398), S2(100));
+            } else if (kind === 'freekick') {
+              const bx = X(goal.gx + 34), by2 = X(goal.gy + 22);
+              keeperTo(goal.gx + 95, goal.gy + goal.gh - 4, 34, -1, 0.7);
+              others.slice(0, 4).forEach((p, i) => { clean(p, { dx: -1, dy: 0, jmp: 0.4 }); drawPlayer(p, X(330 + i * 26), X(300), S2(42)); });
+              ballAt(bx, by2, 8 * k, X(190), X(370), 140);
+              clean(star, { dx: 1, dy: -0.2, kickT: 0.1 }); drawPlayer(star, X(150), X(396), S2(90));
+            }
+            // vignette and grain
+            const vg = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.35, W / 2, H * 0.45, W * 0.7); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
+            ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+            const url = cv.toDataURL('image/jpeg', 0.88);
+            restore(); resolve(url);
+          } catch (e) { console.error('scene', e); restore(); resolve(null); }
+        };
+        img.onerror = () => { restore(); resolve(null); };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      } catch (e) { console.error('scene', e); restore(); resolve(null); }
+    });
+  }
+
+  return { start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }
