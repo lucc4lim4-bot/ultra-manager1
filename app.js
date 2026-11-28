@@ -7439,7 +7439,7 @@ function render() {
   queueNewsPhotos();
   if (!render._pad && typeof window !== 'undefined') {
     render._pad = true;
-    addEventListener('gamepadconnected', (e) => { const n = /dualsense|054c|playstation|wireless controller/i.test(e.gamepad.id) ? 'controle de PlayStation' : /xbox|xinput|045e/i.test(e.gamepad.id) ? 'controle de Xbox' : 'controle'; toast(`🎮 ${n} conectado. Na partida: ✕/A passa, ○/B chuta, △/Y enfia, □/X finta, R2/RT corre.`); });
+    addEventListener('gamepadconnected', (e) => { const n = /dualsense|054c|playstation|wireless controller/i.test(e.gamepad.id) ? 'controle de PlayStation' : /xbox|xinput|045e/i.test(e.gamepad.id) ? 'controle de Xbox' : 'controle'; toast(`🎮 ${n} conectado. Nos menus: direcional move, ✕/A confirma, ○/B volta, L1/R1 trocam de seção.`); });
     addEventListener('gamepaddisconnected', () => toast('🎮 Controle desconectado.'));
   }
   const app = $('#app');
@@ -7519,6 +7519,168 @@ document.addEventListener('mousedown', (e) => {
   }
 });
 act('closeModal', () => closeModal());
+
+// ---------- controller in the menus: the d-pad / left stick walks between buttons, ✕ presses, ○ goes back
+const PADNAV = { on: false, el: null, sig: '', last: null, prev: {}, dir: null, t0: 0, next: 0, raf: 0 };
+const PADNAV_SEL = 'button, a[href], [data-a], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+function padGameRoot() { try { return typeof Game2D !== 'undefined' && Game2D.padRoot ? Game2D.padRoot() : null; } catch (e) { return null; } }
+function padScope() {
+  const g = padGameRoot(); if (g) return g;
+  const ms = document.querySelectorAll('#modals .modal-bg'); if (ms.length) return ms[ms.length - 1];
+  return document.getElementById('app') || document.body;
+}
+function padVisible(el) {
+  if (el.disabled || el.closest('[hidden], [aria-hidden="true"]') && !el.closest('.ni')) return false;
+  const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false;
+  const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && +cs.opacity > 0.05;
+}
+function padItems(scope) {
+  const all = [...scope.querySelectorAll(PADNAV_SEL)].filter(padVisible);
+  // a button inside a clickable row: keep both, but not a label's own hidden input
+  return all.filter((el) => !(el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio') && el.closest('label') && padVisible(el.closest('label')) && all.includes(el.closest('label'))));
+}
+function padSig(el) { const d = el.dataset || {}; return [el.tagName, d.a, d.t, d.k, d.v, d.m, d.id, d.pid, d.g, d.i, d.in, (el.textContent || '').trim().slice(0, 24)].join('|'); }
+function padFocus(el, scroll = true) {
+  if (PADNAV.el && PADNAV.el !== el) PADNAV.el.classList.remove('padfocus');
+  PADNAV.el = el; if (!el) return;
+  PADNAV.sig = padSig(el); el.classList.add('padfocus');
+  try { el.focus({ preventScroll: true }); } catch (e) {}
+  const r = el.getBoundingClientRect(); PADNAV.last = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  if (scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: document.documentElement.dataset.uimotion === 'low' ? 'auto' : 'smooth' });
+}
+function padFirst(scope, items) {
+  const pick = scope.querySelector('.modal .btn.primary:not([disabled]), .g2d .btn.primary:not([disabled]), .hub-hero .btn.primary:not([disabled]), main .btn.primary:not([disabled]), .menu-btn, .btn.primary:not([disabled])');
+  return pick && items.includes(pick) ? pick : items[0];
+}
+function padEnsure() {
+  const scope = padScope();
+  if (PADNAV.el && PADNAV.el.isConnected && scope.contains(PADNAV.el) && padVisible(PADNAV.el)) return PADNAV.el;
+  const items = padItems(scope); if (!items.length) { PADNAV.el = null; return null; }
+  // the screen was redrawn: find the same button again, or the one closest to where we were
+  const sameScope = PADNAV.scope === scope; PADNAV.scope = scope;
+  let el = PADNAV.sig && items.find((x) => padSig(x) === PADNAV.sig);
+  if (!el && !sameScope) el = padFirst(scope, items);
+  if (!el && PADNAV.last && PADNAV.el) { let bd = 1e9; for (const x of items) { const r = x.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - PADNAV.last.x, r.top + r.height / 2 - PADNAV.last.y); if (d < bd) { bd = d; el = x; } } }
+  if (!el) el = padFirst(scope, items);
+  padFocus(el, !PADNAV.el); return el;
+}
+function padScroller(el) {
+  for (let n = el && el.parentElement; n && n !== document.body; n = n.parentElement) { const cs = getComputedStyle(n); if (/(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 4) return n; }
+  return null;
+}
+function padMove(dx, dy) {
+  const cur = padEnsure(); if (!cur) return;
+  // a select or a slider takes left/right as a change of value
+  if (dx && !dy && (cur.tagName === 'SELECT' || (cur.tagName === 'INPUT' && cur.type === 'range'))) { padStep(cur, dx); return; }
+  const scope = padScope(), items = padItems(scope), r0 = cur.getBoundingClientRect();
+  const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+  let best = null, bs = 1e9;
+  for (const el of items) {
+    if (el === cur || el.contains(cur) || cur.contains(el)) continue;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
+    const prim = dx ? (dx > 0 ? r.left - r0.right + r.width * 0.25 : r0.left - r.right + r.width * 0.25) : (dy > 0 ? r.top - r0.bottom + r.height * 0.25 : r0.top - r.bottom + r.height * 0.25);
+    const along = dx ? (ex - cx) * dx : (ey - cy) * dy;
+    if (along <= 2 || prim < -r0[dx ? 'width' : 'height'] * 0.3) continue;
+    const overlap = dx ? Math.min(r.bottom, r0.bottom) - Math.max(r.top, r0.top) : Math.min(r.right, r0.right) - Math.max(r.left, r0.left);
+    const orth = overlap > 0 ? 0 : Math.abs(dx ? ey - cy : ex - cx);
+    const s = Math.max(0, prim) + orth * 2.2;
+    if (s < bs) { bs = s; best = el; }
+  }
+  if (best) { padFocus(best); return; }
+  // nothing that way: scroll, so the next buttons come into view
+  if (dy) { const sc = padScroller(cur); const h = (sc ? sc.clientHeight : innerHeight) * 0.45; if (sc) sc.scrollBy({ top: h * dy, behavior: 'smooth' }); else scrollBy({ top: h * dy, behavior: 'smooth' }); }
+}
+function padStep(el, d) {
+  if (el.tagName === 'SELECT') { const n = el.options.length; if (!n) return; el.selectedIndex = (el.selectedIndex + d + n) % n; }
+  else { const st = +el.step || 1; el.value = Math.min(+el.max || 100, Math.max(+el.min || 0, +el.value + st * d)); el.dispatchEvent(new Event('input', { bubbles: true })); }
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function padPress() {
+  const el = padEnsure(); if (!el) return;
+  if (el.tagName === 'SELECT') { padStep(el, 1); return; }
+  if (el.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|range|color|file)$/.test(el.type)) { el.focus(); return; }
+  el.classList.add('padpress'); setTimeout(() => el.classList.remove('padpress'), 160);
+  el.click();
+}
+function padBack() {
+  const g = padGameRoot();
+  if (g) { const b = [...g.querySelectorAll('[data-g="back"]')].find(padVisible); if (b) b.click(); else if (Game2D.padPause && !g.querySelector('.g2-over, [data-a="g2close"]')) Game2D.padPause(); return; }
+  if (MODALS.length) { if (!MODALS[MODALS.length - 1].opts.locked) closeModal(); return; }
+  const scope = padScope();
+  const b = [...scope.querySelectorAll('[data-a="backToMatch"], [data-a="back"], [data-a="goStart"], [data-a="wizBack"]')].find(padVisible);
+  if (b) { b.click(); return; }
+  if (UI.screen === 'career' && UI.tab !== 'central') { UI.tab = 'central'; render(); window.scrollTo(0, 0); }
+}
+function padTab(d) {
+  if (padGameRoot() || MODALS.length || UI.screen !== 'career') return;
+  const t = navTabs(), i = Math.max(0, t.findIndex((x) => x[0] === UI.tab));
+  UI.tab = t[(i + d + t.length) % t.length][0]; PADNAV.el = null; PADNAV.sig = ''; render(); window.scrollTo(0, 0);
+}
+function padSub(d) {
+  const scope = padScope();
+  const bar = [...scope.querySelectorAll('.subtabs, .set-nav, .seg')].find((x) => padVisible(x.querySelector('button') || x));
+  if (!bar) return;
+  const bs = [...bar.querySelectorAll('button')].filter(padVisible); if (!bs.length) return;
+  const i = bs.findIndex((b) => b.classList.contains('on')), nb = bs[((i < 0 ? 0 : i) + d + bs.length) % bs.length];
+  PADNAV.sig = ''; nb.click();
+}
+function padAdvance() {
+  if (padGameRoot() || MODALS.length) { padPress(); return; }
+  const b = [...document.querySelectorAll('.hub-hero [data-a="advance"][data-m="day"], .hub-hero [data-a="goMatch"], .hub-hero [data-a="openSeasonEnd"]')].find((x) => !x.disabled && padVisible(x));
+  if (b) b.click();
+}
+function padNavTick() {
+  PADNAV.raf = 0;
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  if (!pads.length) return;
+  const gp = pads[0], now = performance.now();
+  let owned = false; try { owned = typeof Game2D !== 'undefined' && Game2D.padOwns && Game2D.padOwns(); } catch (e) {}
+  const P = PADNAV.prev, pressed = (i) => { const b = gp.buttons[i]; return !!b && (i === 6 || i === 7 ? b.value > 0.5 : b.pressed); };
+  const edges = [];
+  for (let i = 0; i < gp.buttons.length; i++) { const on = pressed(i); if (on && !P[i]) edges.push(i); P[i] = on; }
+  const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+  let dx = 0, dy = 0;
+  if (pressed(14)) dx = -1; else if (pressed(15)) dx = 1; else if (pressed(12)) dy = -1; else if (pressed(13)) dy = 1;
+  else if (Math.hypot(ax, ay) > 0.55) { if (Math.abs(ax) > Math.abs(ay)) dx = Math.sign(ax); else dy = Math.sign(ay); }
+  if (owned || document.hidden) { PADNAV.dir = null; if (PADNAV.on) { if (PADNAV.el) PADNAV.el.classList.remove('padfocus'); document.documentElement.classList.remove('padmode'); PADNAV.on = false; } }
+  else {
+    const any = edges.length || dx || dy || Math.abs(gp.axes[3] || 0) > 0.3;
+    if (any && !PADNAV.on) { PADNAV.on = true; document.documentElement.classList.add('padmode'); const was = PADNAV.el && PADNAV.el.isConnected; padEnsure(); if (PADNAV.el) PADNAV.el.classList.add('padfocus'); if (!was) { PADNAV.dir = dx || dy ? dx + ',' + dy : null; PADNAV.next = now + 380; edges.length = 0; } }
+    if (PADNAV.on) {
+      if (!PADNAV.el || !PADNAV.el.isConnected || !padScope().contains(PADNAV.el)) { const had = PADNAV.el; padEnsure(); if (PADNAV.el && had && !had.isConnected === false) PADNAV.el.classList.add('padfocus'); }
+      const key = dx || dy ? dx + ',' + dy : null;
+      if (key && key !== PADNAV.dir) { PADNAV.dir = key; PADNAV.next = now + 380; padMove(dx, dy); }
+      else if (key && now >= PADNAV.next) { PADNAV.next = now + 110; padMove(dx, dy); }
+      else if (!key) PADNAV.dir = null;
+      for (const i of edges) {
+        if (i === 0) padPress();
+        else if (i === 1) padBack();
+        else if (i === 3) padAdvance();
+        else if (i === 4) padTab(-1);
+        else if (i === 5) padTab(1);
+        else if (i === 6) padSub(-1);
+        else if (i === 7) padSub(1);
+        else if (i === 8) { if (!padGameRoot() && ACT.openUISettings) ACT.openUISettings(); }
+        else if (i === 9) { if (!padGameRoot()) { if (MODALS.length) closeAllModals(); if (UI.screen === 'career') { UI.tab = 'central'; render(); window.scrollTo(0, 0); } } }
+        else if (i === 2) { if (!padGameRoot() && UI.screen === 'career' && !MODALS.length && ACT.openSearch) ACT.openSearch(); }
+      }
+      // right stick scrolls the page (or the open window)
+      const ry = gp.axes[3] || 0;
+      if (Math.abs(ry) > 0.25) { const sc = padScroller(PADNAV.el) || (MODALS.length ? document.querySelector('#modals .modal-bg:last-child .modal-b') : null); const v = Math.sign(ry) * (Math.abs(ry) - 0.25) * 26; if (sc) sc.scrollTop += v; else scrollBy(0, v); }
+    }
+  }
+  PADNAV.raf = requestAnimationFrame(padNavTick);
+}
+function padNavStart() { if (!PADNAV.raf && navigator.getGamepads) PADNAV.raf = requestAnimationFrame(padNavTick); }
+if (typeof window !== 'undefined') {
+  addEventListener('gamepadconnected', padNavStart);
+  // the mouse or a finger takes over: hide the controller's highlight
+  const off = () => { if (PADNAV.on) { PADNAV.on = false; document.documentElement.classList.remove('padmode'); if (PADNAV.el) PADNAV.el.classList.remove('padfocus'); } };
+  addEventListener('pointerdown', off, true);
+  let mx = 0, my = 0; addEventListener('mousemove', (e) => { if (Math.abs(e.screenX - mx) + Math.abs(e.screenY - my) > 30) { mx = e.screenX; my = e.screenY; off(); } }, true);
+  setTimeout(padNavStart, 500);
+}
 function toast(msg, bad) {
   if (!msg) return;
   const el = document.createElement('div');
@@ -7929,6 +8091,8 @@ function viewUISettings() {
     body = `<div class="set-h">Controle (PS5, PS4, Xbox)</div>
       <p class="muted" style="margin:0 0 10px;font-size:13px">${pads.length ? `✅ Conectado: <b>${esc(pads[0].id.replace(/\(.*\)/, '').trim() || 'controle')}</b>` : 'Conecte o controle por cabo USB ou Bluetooth no computador e aperte qualquer botão. Funciona no Chrome, no Edge e no app do Ultra Manager.'}</p>
       <div class="keys-list pad-list">${[['Analógico esquerdo / direcional', 'Mover (leve anda, até o fim corre)'], ['✕ / A', 'Passe (sem a bola: trocar de jogador)'], ['○ / B', 'Chute, segure para mais força (sem a bola: carrinho)'], ['△ / Y', 'Enfiada no espaço / cavadinha'], ['□ / X', 'Finta (muda com as estrelas)'], ['Analógico direito', 'Dribles: veja a lista abaixo'], ['R3 (com a bola)', 'Caneta'], ['R1 / RB', 'Giro'], ['L1 / LB', 'Trocar de jogador'], ['R2 / RT', 'Correr'], ['L2 / LT', 'Super chute'], ['R3', 'Pedir a bola'], ['L3', 'Chute colocado'], ['Share / View', 'Goleiro sai do gol'], ['Options / Menu', 'Pausar']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
+      <div class="set-h" style="margin-top:12px">Nos menus</div>
+      <div class="keys-list pad-list">${[['Direcional / analógico esquerdo', 'Andar entre os botões'], ['✕ / A', 'Confirmar'], ['○ / B', 'Voltar / fechar janela'], ['△ / Y', 'Avançar (o mesmo do botão Avançar)'], ['□ / X', 'Buscar'], ['L1 / R1', 'Seção anterior / próxima'], ['L2 / R2', 'Aba anterior / próxima'], ['Analógico direito', 'Rolar a página'], ['Options / Menu', 'Voltar à Central'], ['Create / View', 'Configurações'], ['← → numa lista de opções', 'Muda a opção']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
       <div class="set-h" style="margin-top:12px">Dribles no analógico direito</div>
       <p class="muted" style="margin:0 0 8px;font-size:13px">Empurre até o fim e solte (um "toque"). Para frente = na direção do gol que você ataca. Cada drible pede as estrelas de finta do jogador; sem elas, ele faz o melhor que sabe.</p>
       <div class="keys-list pad-list">${[['↑', 'Pedalada'], ['↓', 'Puxada'], ['← ou →', 'Croqueta para o lado'], ['↑ ↑', 'Lambreta (4★)'], ['↓ ↑', 'Elástico (4★)'], ['← → ou → ←', 'Elástico invertido (4★)'], ['↑ ↓', 'Giro holandês (2★)'], ['← ← ou → →', 'Carretilha (2★)'], ['↓ ↓', 'Pisadinha (2★)'], ['← ↑ ou → ↑', 'Drible da vaca (3★)'], ['↑ ← ou ↑ →', 'Chaleira (3★)'], ['↓ ← ou ↓ →', 'Corte seco'], ['← ↓ ou → ↓', 'Ginga de corpo'], ['Girar meia volta', 'Roleta / giro (2★)']].map(([k, d]) => `<div class="kl"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div>
@@ -16392,21 +16556,24 @@ const Game2D = (() => {
   function rumble(strong, ms) {
     try { for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) if (gp && gp.vibrationActuator && gp.vibrationActuator.playEffect) gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong * 1.2) }); } catch (e) { /* no rumble */ }
   }
+  function padOwns() { return !!(G && root && root.isConnected && !G.paused && !G.over && !hud.breakKind); }
   function padTick() {
     padRaf = 0;
     if (!G || !root) return;
+    const owns = padOwns();
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
     for (const gp of pads.slice(0, 1)) {
       const id = gp.index;
       const prev = padPrev[id] || (padPrev[id] = {});
       gp.buttons.forEach((b, i) => {
+        if (!owns && i !== 9) { prev[i] = i === 6 || i === 7 ? b.value > 0.35 : b.pressed; if (i < 4 || i > 11) { const k = PAD_MAP[i]; if (k && KEYS[k]) padKey(k, false); } return; } // menus: the navigator has these buttons
         if (i === 11 && G.ctrl && G.ball.owner === G.ctrl) { const on = b.pressed; if (on && !prev[i]) G.input.skill = 'nutmeg'; prev[i] = on; return; } // R3 with the ball: caneta
         const k = PAD_MAP[i]; if (!k) return;
         const on = i === 6 || i === 7 ? b.value > 0.35 : b.pressed;
         if (on !== !!prev[i]) { prev[i] = on; padKey(k, on); }
       });
       // right stick: dribbles, FIFA style (flicks and combinations, read relative to the direction you attack)
-      padRight(gp.axes[2] || 0, gp.axes[3] || 0);
+      if (owns) padRight(gp.axes[2] || 0, gp.axes[3] || 0);
       // left stick: analogue, like the touch joystick (a light push walks, a full one runs)
       const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, mag = Math.hypot(ax, ay);
       if (!G.paused) {
@@ -18042,7 +18209,7 @@ const Game2D = (() => {
     });
   }
 
-  return { start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, get _G() { return G; } };
+  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }

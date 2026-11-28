@@ -1173,6 +1173,13 @@ html[data-uimotion="off"] .g2-intro.pre .pre-art,html[data-uimotion="off"] .pre-
 .np-tag{position:absolute;left:4%;top:5%;color:#fff;font-weight:900;letter-spacing:.04em;padding:.16em .55em;border-radius:.35em;font-size:clamp(8px,5cqw,22px);box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .np-sc{position:absolute;right:4%;top:5%;display:flex;align-items:center;gap:.35em;background:rgba(0,0,0,.62);color:#fff;font-weight:800;padding:.12em .45em;border-radius:.35em;font-size:clamp(8px,4.6cqw,20px)}
 @keyframes npIn{from{opacity:0}to{opacity:1}}
+
+/* V88 controller in the menus */
+html.padmode .padfocus{outline:3px solid #ffd54a!important;outline-offset:2px!important;box-shadow:0 0 0 6px rgba(255,213,74,.22),0 0 18px rgba(255,213,74,.35)!important;transition:outline-offset .12s,box-shadow .12s}
+html.padmode tr.padfocus{outline-offset:-2px!important}html.padmode tr.padfocus>td{background:rgba(255,213,74,.12)!important}
+html.padmode .padfocus.padpress{outline-offset:-1px!important}
+html.padmode *:focus:not(.padfocus){outline:none}
+html.padmode{cursor:none}
 </style>
 <div id="app" class="app"><div class="boot"><div class="boot-logo">ULTRA<span>MANAGER</span></div><div class="boot-sub">Carregando…</div></div></div>
 <div id="modals"></div>
