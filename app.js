@@ -9468,6 +9468,7 @@ function portraitSvg(p, o = {}) {
 // card tier from the overall, as in the card games: bronze, silver, gold, special
 const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu');
 // look of the players in the lineup: 'fig' = the little player with the rating beside and the name below, 'card' = FIFA-style card, 'list' = rows
+if (/debug=1/.test(location.search)) window.__umcStep = (dt) => Game2D._step(dt); window.__umcShoot = (...x) => Game2D._shoot(...x); window.__umcUserPass = (...x) => Game2D._userPass(...x);
 if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
 const luStyle = () => (UIPREF.luStyle === 'card' || UIPREF.luStyle === 'list' ? UIPREF.luStyle : UIPREF.luList === true ? 'list' : 'fig');
 function fifaCard(p, o = {}) {
@@ -11396,6 +11397,7 @@ function playTitleScene(cv, team, tr) {
    The match engine is untouched. Game2D describes every body of the pitch each frame (pose, kit, speed ...) and this
    module draws them with three.js: articulated low-poly players, ball, goals with nets, stands, light towers, shadows.
    The 2D canvas stays on top of the 3D one for the overlays (aim arrows, rings, bars); it projects through this camera. */
+const CEL3D_STILL = new Set(['slide', 'zen', 'bow', 'shush', 'heart', 'baby', 'salute', 'robot', 'archer', 'cry', 'fire', 'drum', 'king', 'surf', 'moon', 'sky', 'plane', 'huddle']); // 3D celebrations that stay on the ground (no bouncing)
 const G3D = (() => {
   const TAU = Math.PI * 2;
   let T = null, R = null, scene = null, cam = null, cv3 = null, D = null, W = 0, H = 0, sun = null, ground = null;
@@ -12352,6 +12354,37 @@ const G3D = (() => {
   }
   // pose a rig for this frame
   const ease = (u) => u * u * (3 - 2 * u);
+  const CEL3D = {
+    slide: ({ r, L, Rr, aL, aR, arm, ct, inn }) => { // knee slide: on his knees, leaning back, arms wide to the crowd
+      const k = clamp(ct / 0.2, 0, 1); r.body.position.y = lerp(0.93, 0.52, k); r.root.position.y = 0;
+      for (const l of [L, Rr]) { l.hip.rotation.x = 0.15 * k; l.knee.rotation.x = 1.62 * k; l.foot.rotation.x = 0.6 * k; }
+      r.body.rotation.x = -0.5 * k; r.chest.rotation.x = -0.15 * k; r.head.rotation.x = -0.45 * k;
+      arm(aL, -1, -2.5, 0.75, -0.15); arm(aR, 1, -2.5, 0.75, -0.15);
+    },
+    plane: ({ r, aL, aR, arm, ct, S }) => { arm(aL, -1, -0.05, 1.45, -0.05); arm(aR, 1, -0.05, 1.45, -0.05); r.body.rotation.z = S(ct * 2.2) * 0.32; r.chest.rotation.z = S(ct * 2.2) * 0.12; r.head.rotation.x = -0.1; },
+    shush: ({ r, aL, aR, arm }) => { arm(aR, 1, -0.8, -0.38, -2.55); arm(aL, -1, 0.25, 0.35, -0.3); r.head.rotation.x = 0.05; r.body.rotation.x = 0.06; },
+    dance: ({ r, L, Rr, aL, aR, ct, S }) => { const u = S(ct * 7); r.body.rotation.z = u * 0.16; r.body.rotation.y = u * 0.2; aL.sh.rotation.set(-1.4 - u * 0.9, 0, -0.5); aR.sh.rotation.set(-1.4 + u * 0.9, 0, 0.5); aL.el.rotation.x = -1.3; aR.el.rotation.x = -1.3; L.knee.rotation.x = 0.35 + 0.3 * u; Rr.knee.rotation.x = 0.35 - 0.3 * u; L.hip.rotation.x = -0.2 - 0.15 * u; Rr.hip.rotation.x = -0.2 + 0.15 * u; r.body.position.y = 0.88 + Math.abs(u) * 0.03; },
+    sky: ({ r, aL, aR, arm }) => { arm(aL, -1, -2.85, 0.28, -0.1); arm(aR, 1, -2.85, 0.28, -0.1); r.head.rotation.x = -0.65; r.body.rotation.x = -0.18; r.chest.rotation.x = -0.1; },
+    huddle: ({ r, L, Rr, aL, aR, arm, ct, S }) => { arm(aL, -1, -1.35, 0.6, -0.95); arm(aR, 1, -1.35, 0.6, -0.95); r.body.rotation.x = 0.28; L.hip.rotation.x = Rr.hip.rotation.x = -0.28; r.body.rotation.z = S(ct * 5) * 0.06; },
+    heart: ({ r, aL, aR, arm }) => { arm(aL, -1, -0.7, -0.42, -1.95); arm(aR, 1, -0.7, -0.42, -1.95); r.head.rotation.x = 0.1; },
+    baby: ({ r, aL, aR, arm, ct, S }) => { arm(aL, -1, -0.4, -0.3, -1.55); arm(aR, 1, -0.4, -0.3, -1.55); r.body.rotation.y = S(ct * 3) * 0.38; r.chest.rotation.y = S(ct * 3) * 0.2; r.head.rotation.x = 0.3; },
+    salute: ({ r, aL, aR, arm }) => { arm(aR, 1, -1.7, 0.75, -2.45); arm(aL, -1, 0.05, 0.08, -0.05); r.body.rotation.x = -0.05; r.head.rotation.x = -0.05; },
+    robot: ({ r, aL, aR, ct, S }) => { const st = Math.round(S(ct * 4) * 2) / 2; aL.sh.rotation.set(-1.57 + st * 0.6, 0, -0.2); aR.sh.rotation.set(-1.57 - st * 0.6, 0, 0.2); aL.el.rotation.x = -1.57; aR.el.rotation.x = -1.57; r.body.rotation.y = st * 0.35; r.head.rotation.y = -st * 0.5; },
+    bow: ({ r, L, Rr, aL, aR, arm, ct }) => { const b = clamp(Math.sin(Math.min(ct, 1.8) / 1.8 * Math.PI) * 1.4, 0, 1); r.body.rotation.x = b * 1.05; L.hip.rotation.x = Rr.hip.rotation.x = -b * 1.05; L.knee.rotation.x = Rr.knee.rotation.x = 0.08; r.head.rotation.x = 0.3 * b; arm(aR, 1, -0.8, -0.45, -1.7); arm(aL, -1, 0.55, 0.15, -1.3); },
+    conga: ({ r, L, Rr, aL, aR, arm, ct, S }) => { arm(aL, -1, -1.45, 0.15, -0.35); arm(aR, 1, -1.45, 0.15, -0.35); const u = S(ct * 5); L.hip.rotation.z = Math.max(0, u) * 0.6; Rr.hip.rotation.z = Math.min(0, u) * 0.6; r.body.rotation.z = u * 0.08; },
+    surf: ({ r, L, Rr, aL, aR, ct, S }) => { r.body.position.y = 0.84; r.body.rotation.y = 1.25; r.chest.rotation.y = -0.5; for (const l of [L, Rr]) { l.hip.rotation.x = -0.55; l.knee.rotation.x = 0.95; } L.hip.rotation.z = -0.25; Rr.hip.rotation.z = 0.25; const u = S(ct * 2.5) * 0.35; aL.sh.rotation.set(-0.3, 0, -1.25 - u); aR.sh.rotation.set(-0.3, 0, 1.25 - u); r.body.rotation.z = u * 0.4; },
+    archer: ({ r, aL, aR }) => { r.body.rotation.y = 0.85; r.chest.rotation.y = 0.2; r.head.rotation.y = -0.9; aL.sh.rotation.set(-1.55, 0, -0.95); aL.el.rotation.x = -0.05; aR.sh.rotation.set(-1.55, 0, 0.35); aR.el.rotation.x = -2.5; },
+    screw: ({ r, aL, aR, ct }) => { r.body.rotation.y = (ct * 16) % TAU; aL.sh.rotation.set(-2.9, 0, -0.1); aR.sh.rotation.set(-2.9, 0, 0.1); aL.el.rotation.x = aR.el.rotation.x = -0.1; },
+    tornado: ({ r, aL, aR, ct }) => { r.body.rotation.y = (ct * 20) % TAU; aL.sh.rotation.set(-0.1, 0, -1.4); aR.sh.rotation.set(-0.1, 0, 1.4); },
+    cry: ({ r, L, Rr, aL, aR, arm, ct, S }) => { arm(aL, -1, -0.95, -0.36, -2.55); arm(aR, 1, -0.95, -0.36, -2.55); r.head.rotation.x = 0.4; r.body.rotation.x = 0.22; L.hip.rotation.x = Rr.hip.rotation.x = -0.22; r.chest.rotation.z = S(ct * 30) * 0.05; },
+    zen: ({ r, L, Rr, aL, aR, arm }) => { r.body.position.y = 0.24; r.root.position.y = 0; for (const [l, sx] of [[L, -1], [Rr, 1]]) { l.hip.rotation.set(-1.45, sx * 0.25, sx * 0.85); l.knee.rotation.x = 2.3; } arm(aL, -1, -0.55, 0.35, -0.55); arm(aR, 1, -0.55, 0.35, -0.55); r.body.rotation.x = 0.02; r.head.rotation.x = 0.12; },
+    wave: ({ aL, aR, ct, S }) => { const u = S(ct * 4); aL.sh.rotation.set(-1.6 - u * 1.25, 0, -0.35); aR.sh.rotation.set(-1.6 - u * 1.25, 0, 0.35); aL.el.rotation.x = aR.el.rotation.x = -0.2; },
+    rocket: ({ r, L, Rr, aL, aR, ct }) => { if (ct < 0.3) { r.body.position.y = 0.76; for (const l of [L, Rr]) { l.hip.rotation.x = -0.7; l.knee.rotation.x = 1.3; } aL.sh.rotation.set(0.4, 0, -0.2); aR.sh.rotation.set(0.4, 0, 0.2); } else { aR.sh.rotation.set(-3.05, 0, 0.05); aR.el.rotation.x = -0.05; aL.sh.rotation.set(0.25, 0, -0.15); L.hip.rotation.x = Rr.hip.rotation.x = 0.05; L.knee.rotation.x = Rr.knee.rotation.x = 0.1; } },
+    fire: ({ r, L, Rr, aL, aR, ct, S }) => { r.body.position.y = 0.55; r.body.rotation.x = 0.35; for (const l of [L, Rr]) { l.hip.rotation.x = -1.0; l.knee.rotation.x = 1.75; } const sh = S(ct * 24) * 0.08; aL.sh.rotation.set(-1.0 + sh, 0, -0.15); aR.sh.rotation.set(-1.0 - sh, 0, 0.15); aL.el.rotation.x = aR.el.rotation.x = -0.5; },
+    moon: ({ r, L, Rr, ct, S }) => { const u = S(ct * 5); L.hip.rotation.x = 0.25 * u; Rr.hip.rotation.x = -0.25 * u; L.knee.rotation.x = 0.1 + Math.max(0, u) * 0.6; Rr.knee.rotation.x = 0.1 + Math.max(0, -u) * 0.6; L.foot.rotation.x = Math.max(0, u) * 0.6; Rr.foot.rotation.x = Math.max(0, -u) * 0.6; r.body.rotation.x = -0.1; },
+    drum: ({ r, L, Rr, aL, aR, ct, S }) => { r.body.position.y = 0.82; r.body.rotation.x = 0.3; for (const l of [L, Rr]) { l.hip.rotation.x = -0.4; l.knee.rotation.x = 0.7; } const u = S(ct * 16); aL.sh.rotation.set(-1.0 - u * 0.35, 0, -0.35); aR.sh.rotation.set(-1.0 + u * 0.35, 0, 0.35); aL.el.rotation.x = aR.el.rotation.x = -1.3; },
+    king: ({ r, aL, aR, arm }) => { arm(aL, -1, -0.6, -0.62, -1.9); arm(aR, 1, -0.5, -0.62, -1.95); r.head.rotation.x = -0.28; r.body.rotation.x = -0.08; },
+  };
   function pose(r, e, dt, time) {
     const sp = Math.hypot(e.vx || 0, e.vy || 0);
     r.rs = r.rs == null ? sp : r.rs + (sp - r.rs) * clamp(dt * 9, 0, 1); // smoothed speed (no jitter in the gait)
@@ -12459,6 +12492,20 @@ const G3D = (() => {
       if (P > 0.75 && !pass && ka > 0.07 && ka < 0.34) r.kHop = Math.sin((ka - 0.07) / 0.27 * Math.PI) * 0.1 * P; else r.kHop = 0;
       r.head.rotation.x = Math.max(r.head.rotation.x, 0.3 * (ka < tF ? 1 : 0.4)); // eyes on the ball through the strike
     } else r.kHop = 0;
+    // dribbling at pace: on each touch the nearer foot reaches out and nudges the ball
+    if (e.hasBall && e.touch != null && e.touch < 0.2 && !(ka >= 0 && ka < 0.6) && !e.sk) {
+      const u = Math.sin(e.touch / 0.2 * Math.PI), lf = Math.sin(r.ph) > 0 ? L : Rr;
+      lf.hip.rotation.x = lerp(lf.hip.rotation.x, -0.55, u * 0.7); lf.knee.rotation.x = lerp(lf.knee.rotation.x, 0.25, u * 0.7); lf.foot.rotation.x = lerp(lf.foot.rotation.x, 0.3, u * 0.7);
+    }
+    // winding up a shot (button held): the kicking leg is drawn back, arms open for balance, the body leans over the ball
+    if (e.charge > 0 && !(ka >= 0 && ka < 0.6)) {
+      const c = ease(clamp(e.charge * 1.4, 0, 1)), kl = Rr, pl = L;
+      kl.hip.rotation.x = lerp(kl.hip.rotation.x, 0.55 + 0.45 * c, c); kl.knee.rotation.x = lerp(kl.knee.rotation.x, 1.2 + 0.4 * c, c); kl.foot.rotation.x = 0.35 * c;
+      pl.hip.rotation.x = lerp(pl.hip.rotation.x, -0.25, c); pl.knee.rotation.x = lerp(pl.knee.rotation.x, 0.45, c);
+      aL.sh.rotation.set(lerp(aL.sh.rotation.x, -0.9, c), 0, -0.7 * c); aR.sh.rotation.set(lerp(aR.sh.rotation.x, 0.5, c), 0, 0.45 * c);
+      r.body.rotation.x = lerp(r.body.rotation.x, 0.18, c); r.chest.rotation.y = 0.3 * c; r.body.position.y -= 0.05 * c;
+      r.head.rotation.x = Math.max(r.head.rotation.x, 0.3);
+    }
     // dribbling moves
     if (e.sk) {
       const k = e.sk.kind, p = e.sk.p, sd = e.sk.side, sd2 = e.sk.side2, lead = sd2 > 0 ? Rr : L, other = sd2 > 0 ? L : Rr, leadA = sd2 > 0 ? aR : aL, otherA = sd2 > 0 ? aL : aR;
@@ -12542,6 +12589,14 @@ const G3D = (() => {
     else if (e.arms === 'point') { aR.sh.rotation.set(-1.45, 0, 0.25 + Math.sin(time * 3) * 0.1); aR.el.rotation.x = -0.1; aL.sh.rotation.set(-0.2, 0, -0.15); }
     else if (e.arms === 'stretch') { const u = Math.sin(time * 2.2 + r.ph); aL.sh.rotation.set(-2.9, 0, -0.2 - 0.3 * u); aR.sh.rotation.set(-2.9, 0, 0.2 - 0.3 * u); aL.el.rotation.x = -0.3; aR.el.rotation.x = -0.3; r.body.rotation.z = u * 0.22; }
     else if (e.arms === 'whistle') { aR.sh.rotation.set(-1.3, 0, 0.3); aR.el.rotation.x = -1.7; }
+    // goal celebrations: each one has its own body language
+    if (e.cel && CEL3D[e.cel.kind]) {
+      const ct = e.cel.ct, S = Math.sin, inn = clamp(ct / 0.25, 0, 1);
+      const arm = (m, sx, x, z, el, y) => { m.sh.rotation.set(lerp(m.sh.rotation.x, x, inn), y || 0, lerp(m.sh.rotation.z, sx * z, inn)); m.el.rotation.x = lerp(m.el.rotation.x, el, inn); };
+      const legsSet = (hx, kx, fx) => { for (const l of r.legs) { l.hip.rotation.x = hx; l.knee.rotation.x = kx; l.foot.rotation.x = fx || 0; } };
+      CEL3D[e.cel.kind]({ r, L, Rr, aL, aR, ct, S, inn, arm, legsSet });
+      r.root.position.y = Math.max(r.root.position.y, 0);
+    }
     // referee card / flag accessories
     if (e.card || e.arms === 'flag') {
       if (!r.accessory) { r.accessory = new T.Mesh(new T.BoxGeometry(0.11, 0.17, 0.012), new T.MeshBasicMaterial({ color: 0xffd23a })); aR.hand.parent.add(r.accessory); r.accessory.position.set(0, -0.36, 0.04); }
@@ -12564,29 +12619,45 @@ const G3D = (() => {
       aL.sh.rotation.set(-1.1 * drop, 0, -0.6); aR.sh.rotation.set(0.5 * drop, 0, 0.5); aL.el.rotation.x = -0.4; aR.el.rotation.x = -0.2;
       r.root.position.y = 0;
     }
-    // fallen: lies back, kicks a little, gets up
+    // fallen: every other fall goes face-first (hands out to break it), the rest on the back, kicking a little; then he gets up
     if (e.fall > 0) {
-      const dn = clamp(e.fall, 0, 1);
-      r.body.position.y = lerp(0.93, 0.2, dn);
+      if (!(r.fPrev > 0)) r.fallN = (r.fallN || 0) + 1;
+      const dn = clamp(e.fall, 0, 1), fwdF = ((r.fallN || 0) + hashK(e.key || '')) % 2 === 0;
+      r.body.position.y = lerp(0.93, fwdF ? 0.24 : 0.2, dn);
       r.root.rotation.x = 0;
-      r.body.rotation.x = lerp(0.1, -1.5, dn);
-      r.head.rotation.x = 0.55 * dn;
       const fl = Math.sin(time * 18 + r.ph) * 0.12 * dn;
-      L.hip.rotation.x = -0.15 * dn + fl; Rr.hip.rotation.x = 0.1 * dn - fl; L.knee.rotation.x = 0.5 * dn; Rr.knee.rotation.x = 0.9 * dn;
-      aL.sh.rotation.set(-0.3 * dn + fl, 0, -0.6 * dn); aR.sh.rotation.set(-0.3 * dn - fl, 0, 0.6 * dn);
+      if (fwdF) {
+        r.body.rotation.x = lerp(0.1, 1.42, dn); r.head.rotation.x = -0.75 * dn; r.chest.rotation.x = -0.12 * dn;
+        L.hip.rotation.x = 0.05 * dn + fl * 0.5; Rr.hip.rotation.x = -0.1 * dn - fl * 0.5; L.knee.rotation.x = 0.35 * dn; Rr.knee.rotation.x = 0.8 * dn; L.foot.rotation.x = Rr.foot.rotation.x = 0.6 * dn;
+        aL.sh.rotation.set(-2.2 * dn, 0, -0.45 * dn); aR.sh.rotation.set(-2.2 * dn, 0, 0.45 * dn); aL.el.rotation.x = aR.el.rotation.x = -0.9 * dn;
+      } else {
+        r.body.rotation.x = lerp(0.1, -1.5, dn);
+        r.head.rotation.x = 0.55 * dn;
+        L.hip.rotation.x = -0.15 * dn + fl; Rr.hip.rotation.x = 0.1 * dn - fl; L.knee.rotation.x = 0.5 * dn; Rr.knee.rotation.x = 0.9 * dn;
+        aL.sh.rotation.set(-0.3 * dn + fl, 0, -0.6 * dn); aR.sh.rotation.set(-0.3 * dn - fl, 0, 0.6 * dn);
+      }
     }
-    // goalkeeper dive: roll toward the side with arms stretched, hold, get up
+    r.fPrev = e.fall || 0;
+    // goalkeeper dive: load on bent knees, push off the near leg, fly with the top leg tucked and both hands reaching, land, get up
     if (e.dive) {
-      const d = e.dive, side = d.dir || 1;
-      r.dive.rotation.z = -side * d.rot * 1.38;
-      r.dive.position.y = d.up + (d.rot > 0.3 ? 0.18 * Math.sin(d.rot * Math.PI) : 0);
-      r.dive.position.x = side * d.rot * 0.35;
-      const rc = d.reach;
-      for (const m of r.arms) { m.sh.rotation.x = -lerp(0.3, 3.0, rc); m.el.rotation.x = -lerp(0.7, 0.1, rc); }
-      aL.sh.rotation.z = -0.1; aR.sh.rotation.z = 0.1;
-      L.hip.rotation.x = lerp(-0.2, 0.15, d.rot); Rr.hip.rotation.x = lerp(0.2, -0.2, d.rot); L.knee.rotation.x = 0.35 * d.rot; Rr.knee.rotation.x = 0.7 * d.rot;
-      r.body.rotation.x = 0.05;
-      r.head.rotation.z = 0; r.head.rotation.y = 0;
+      const d = e.dive, side = d.dir || 1, rot = d.rot, rc = d.reach;
+      const nearL = side > 0 ? Rr : L, farL = side > 0 ? L : Rr, nearA = side > 0 ? aR : aL, farA = side > 0 ? aL : aR;
+      const load = clamp(rot / 0.1, 0, 1) * clamp(1 - (rot - 0.1) / 0.2, 0, 1); // the crouch before the spring
+      const fly = clamp((rot - 0.18) / 0.5, 0, 1), low = d.up < 0.25 ? 1 : 0;
+      r.dive.rotation.z = -side * rot * 1.42;
+      r.dive.rotation.y = side * 0.12 * fly; // the chest opens to the ball
+      r.dive.position.y = d.up + (rot > 0.3 ? 0.18 * Math.sin(rot * Math.PI) : 0) - 0.1 * load;
+      r.dive.position.x = side * rot * 0.35;
+      // legs: both bend to load, the near one drives and stays long, the top one tucks up
+      nearL.hip.rotation.x = lerp(-0.35 * load, 0.12, fly); nearL.knee.rotation.x = lerp(0.6 * load + 0.1, 0.18, fly);
+      farL.hip.rotation.x = lerp(-0.35 * load, -0.62, fly); farL.knee.rotation.x = lerp(0.6 * load + 0.1, 1.15, fly);
+      farL.hip.rotation.z = side * 0.28 * fly; nearL.hip.rotation.z = -side * 0.05 * fly;
+      nearL.foot.rotation.x = 0.4 * fly; farL.foot.rotation.x = 0.5 * fly;
+      // arms: in line with the body, the top hand a little further; low balls: the bottom hand sweeps along the grass
+      farA.sh.rotation.set(-lerp(0.5, 3.08, rc), 0, -side * 0.05); farA.el.rotation.x = -lerp(0.8, 0.05, rc);
+      nearA.sh.rotation.set(-lerp(0.5, low ? 2.55 : 2.9, rc), 0, side * (low ? 0.35 : 0.12)); nearA.el.rotation.x = -lerp(0.8, low ? 0.3 : 0.12, rc);
+      r.body.rotation.x = 0.18 * load - 0.12 * fly; r.chest.rotation.x = -0.05 * fly;
+      r.head.rotation.z = -side * 0.28 * fly; r.head.rotation.y = 0; r.head.rotation.x = -0.1 * fly;
     }
     // flip celebration
     if (e.flipRot) r.dive.rotation.x = -e.flipRot;
@@ -14787,17 +14858,30 @@ const Game2D = (() => {
     passTo(c, q, dir, lob, through);
   }
   function bestReceiver(p, dir, through) {
+    // the stick decides: the teammate closest to where it points gets the ball; space, a free lane and a run only break near-ties
     let best = null, bs = -1e9;
-    const fwd = p.team === 0 ? -1 : 1;
-    for (const q of G.players) {
-      if (q.out || q.team !== p.team || q === p) continue;
-      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
-      if (d < 2.5 || d > (G.restartHold && G.setKind === 'throw' ? THROW_MAX : through ? 55 : 42)) continue;
-      const align = (dx * dir.x + dy * dir.y) / d;
-      if (align < (dir.x || dir.y ? 0.6 : 0.45)) continue;
-      const open = laneOpen(p, q);
-      const s = align * 7.5 + Math.min(open, 6) * (through ? 0.1 : 0.35) - d * (through ? 0.012 : 0.03) - (q.gk ? 3 : 0) + (dy * fwd > 0 ? (through ? 0.8 : 0.3) : 0) + (q.runT > 0 ? 0.8 : 0) + (G.solo && q.pid === G.solo ? 0.9 + (G.callT > 0 ? 3.2 : 0) : 0);
-      if (s > bs) { bs = s; best = q; }
+    const fwd = p.team === 0 ? -1 : 1, aimed = !!(dir.x || dir.y), offL = offLineY(p.team);
+    const maxD = G.restartHold && G.setKind === 'throw' ? THROW_MAX : through ? 55 : 44;
+    for (const pass of [0, 1]) { // a second, wider look when nobody is in the cone
+      const cone = aimed ? (pass ? 1.05 : 0.62) : (pass ? 1.4 : 0.9);
+      for (const q of G.players) {
+        if (q.out || q.team !== p.team || q === p) continue;
+        const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+        if (d < 2.5 || d > maxD) continue;
+        // where he will be when the ball gets there (a runner is picked by where he is going)
+        const tt = Math.min(1.1, d / 18), qx = q.x + q.vx * tt * 0.3, qy = q.y + q.vy * tt * 0.3;
+        const ex = qx - p.x, ey = qy - p.y, ed = Math.hypot(ex, ey) || 1;
+        const ang = Math.acos(clamp((ex * dir.x + ey * dir.y) / ed, -1, 1));
+        if (ang > cone) continue;
+        const open = laneOpen(p, q), space = nearestOppDist(q);
+        let s = -ang * 14 - d * (through ? 0.012 : 0.02) + Math.min(open, 4) * 0.22 + Math.min(space, 5) * 0.1 - (q.gk ? 3 : 0);
+        if (open < 0.9 && !through) s -= 1.2; // an opponent stands right in the lane
+        if (isOffside(q, p.y, p.team, offL) && !G.restartHold) s -= 1.4;
+        if (through) s += (dy * fwd > 0 ? 0.6 : -0.6) + (q.runT > 0 ? 0.6 : 0);
+        if (G.solo && q.pid === G.solo) s += 0.9 + (G.callT > 0 ? 3.2 : 0);
+        if (s > bs) { bs = s; best = q; }
+      }
+      if (best) break;
     }
     return best;
   }
@@ -14806,7 +14890,7 @@ const Game2D = (() => {
   function kick(p, vx, vy, vz) {
     const b = G.ball, wasThrow = G.restartHold && G.setKind === 'throw';
     if (wasThrow) { vz = Math.max(vz, 1.6); b.z = 1.9; }
-    Object.assign(b, { owner: null, vx, vy, vz, z: Math.max(b.z, vz > 0 ? 0.05 : 0), last: p, lastTeam: p.team, shot: null, target: null, passer: null, curve: 0, cross: null, offs: null });
+    Object.assign(b, { owner: null, vx, vy, vz, z: Math.max(b.z, vz > 0 ? 0.05 : 0), last: p, lastTeam: p.team, shot: null, target: null, passer: null, curve: 0, cross: null, offs: null, dbgP: null });
     G.flight++;
     p.cool = 0.32;
     p.kickT = 0.25; p.kkPow = Math.hypot(vx, vy); p.kkVz = vz;
@@ -14845,6 +14929,7 @@ const Game2D = (() => {
     const noOff = G.restartHold && ['goalkick', 'throw', 'corner', 'kickoff'].includes(G.setKind);
     kick(p, Math.cos(ang) * vh, Math.sin(ang) * vh, vz);
     b.passer = p; b.target = q || null;
+    if (G.dbg) { G.dbg.pass[p.team]++; b.dbgP = p.team; if (lofted) G.dbg.lob[p.team]++; }
     if (noOff) b.offs = null; else markOffside(p);
     if (q) q.runT = Math.max(q.runT, through ? 1.4 : 0);
     if (!G.auto && q && p.team === 0 && (through || d > 28)) say(through ? `${nameOf(p)} enfia para ${nameOf(q)}!` : `${nameOf(p)} lança para ${nameOf(q)}.`, 0);
@@ -14861,8 +14946,8 @@ const Game2D = (() => {
     const gy = up ? 0 : PL;
     const gk = keeperOf(1 - p.team);
     let aimX;
-    if (Math.abs(ax) > 0.25) aimX = PW / 2 + Math.sign(ax) * (1.4 + Math.min(1, Math.abs(ax)) * 2.1);
-    else aimX = PW / 2 + (gk && gk.x > PW / 2 ? -1 : 1) * (1.8 + Math.random() * 1.4);
+    if (Math.abs(ax) > 0.25) aimX = PW / 2 + Math.sign(ax) * (1.2 + Math.min(1, Math.abs(ax)) * 1.75); // full stick: inside the post, not on it
+    else aimX = PW / 2 + (gk && gk.x > PW / 2 ? -1 : 1) * (1.6 + Math.random() * 1.2);
     if (placed && sup == null) { // CHUTE COLOCADO: the inside of the foot to the corner away from the keeper (or where the stick points)
       const sd = Math.abs(ax) > 0.25 ? Math.sign(ax) : (gk && gk.x > PW / 2 ? -1 : 1);
       aimX = PW / 2 + sd * 3.15;
@@ -14885,7 +14970,7 @@ const Game2D = (() => {
       dx += side * (mag / kd) * (t - (1 - Math.exp(-kd * t)) / kd);
       curve = -side * mag * (up ? 1 : -1);
     }
-    let spread = (0.03 + (1 - skill) * 0.15 + pressureOn(p) * 0.045 + Math.max(0, power - 0.8) * 0.12 + Math.max(0, d - 20) * 0.003) * (p.team === 1 ? G.D.shootErr : 1);
+    let spread = (0.03 + (1 - skill) * 0.15 + pressureOn(p) * 0.045 + Math.max(0, power - 0.8) * 0.12 + Math.max(0, d - 12) * 0.0032 * (1.3 - skill * 0.6)) * (p.team === 1 ? G.D.shootErr : 1);
     if (placed && sup == null) spread *= 0.55;
     if (G.spPerk === 'boots' && p.team === 0) spread *= 0.88; // the sports-gear sponsor
     if (G.fanSup && p.team === 0) spread *= 1 - G.fanSup * 0.06; // the home crowd pushes (or boos) the team
@@ -14895,7 +14980,7 @@ const Game2D = (() => {
     if (off > 1.05) { const k = clamp((off - 1.05) / 1.6, 0, 1); spread += 0.05 + k * 0.32; vh *= 1 - 0.42 * k; power = Math.min(power, 1 - 0.3 * k); if (p.team === 0 && !G.auto && k > 0.35) hint('De costas para o gol: chute torto e fraco.'); }
     if (fkU) spread *= 0.8;
     const ang = Math.atan2(dy, dx) + grand() * spread;
-    let hg = 0.25 + Math.random() * 1.5 + Math.max(0, power - 0.85) * 2.4 + grand() * (1 - skill) * 1.1;
+    let hg = 0.2 + Math.pow(Math.random(), 0.85) * (1.5 + power * 0.6) + Math.max(0, power - 0.85) * 2.4 + grand() * (1 - skill) * 1.1;
     if (placed && sup == null) hg = 0.15 + Math.random() * 0.6;
     if (sup != null) hg = sup > 1.02 ? 2.6 + Math.random() * 1.6 : 0.2 + Math.random() * 0.9; // low and hard, unless it was held too long
     // direct free kick: the ball is lifted over the wall and comes down towards the goal (it used to stop in the wall)
@@ -14995,6 +15080,7 @@ const Game2D = (() => {
       else if (b.passer && b.passer.pid === G.solo && b.passer.team === p.team && p !== b.passer) addRating(G.st, G.solo, 0.025); // a completed pass
       else if (b.last && b.last.pid === G.solo && p.team !== b.last.team && b.owner === null) addRating(G.st, G.solo, -0.04); // lost the ball
     }
+    if (G.dbg && b.dbgP != null) { if (p.team === b.dbgP) G.dbg.passOk[p.team]++; b.dbgP = null; }
     if (b.passer && b.passer.team === p.team && b.passer !== p) b.assist = { pid: b.passer.pid, team: p.team, t: G.time };
     else if (b.lastTeam !== p.team) b.assist = null;
     Object.assign(b, { owner: p, last: p, lastTeam: p.team, shot: null, passer: null, target: null, z: 0, vz: 0, curve: 0, cross: null });
@@ -15404,7 +15490,7 @@ const Game2D = (() => {
     const nearPost = pl.gx !== null && Math.abs(pl.gx - PW / 2) < GOAL_W / 2 + 0.8;
     pl.stepX = cr.x;
     if (!pl.onT && !nearPost) { pl.mode = 'watch'; pl.stepX = p.x + Math.sign(dx) * 0.3; return; }
-    const runDist = Math.min(ax, p.speed * Math.max(0, left - DIVE_T) * 0.75);
+    const runDist = Math.min(ax, p.speed * Math.max(0, left - DIVE_T) * 0.62); // side steps, not a sprint
     if ((ax < 0.5 || ax - runDist < 0.45) && cr.z < 2.05) { pl.mode = 'step'; return; }
     pl.mode = 'dive';
     pl.launchAt = Math.max(G.time, pl.tCross - DIVE_T);
@@ -15412,7 +15498,7 @@ const Game2D = (() => {
   function gkLaunch(p, pl) {
     const cr = pl.cross;
     const dx = cr.x - p.x, ax = Math.abs(dx);
-    const Dmax = clamp(1.0 + (p.gkDiv - 50) * 0.015 + gkBonus(p) * 1.5, 0.85, 1.9);
+    const Dmax = clamp(0.9 + (p.gkDiv - 50) * 0.014 + gkBonus(p) * 1.5, 0.8, 1.8);
     pl.mode = 'dived';
     startDive(p, Math.sign(dx) || 1, Math.min(Dmax, Math.max(0.15, ax - 0.75) + 0.2), clamp(cr.z - 0.9, 0, 0.95));
     if (G.dbg) G.dbg.dives++;
@@ -15446,7 +15532,9 @@ const Game2D = (() => {
       const along = lat * gk.dv.dir;
       const zTop = gk.gz + 1.75 + 0.35 * prog, zLow = Math.max(0, gk.gz - 0.45);
       if (along > fing + 0.12 || along < -0.5 || z > zTop || z < zLow - 0.1) return null;
-      return { stretch: clamp(along / (fing + 0.12), 0, 1), diving: true };
+      const la = Math.max(0, along) / (fing + 0.12), mid = gk.gz + 0.95, va = z > mid ? (z - mid) / Math.max(0.3, zTop - mid) : 0;
+      if (la * la + va * va * 0.75 > 1.04) return null; // the top corner, at full stretch: beyond him
+      return { stretch: clamp(Math.max(la, va * 0.8), 0, 1), diving: true };
     }
     if (gk.dv || gk.fall > 0) return Math.abs(lat) < 0.6 && z < 0.6 ? { stretch: 0.6, diving: false } : null;
     const reacted = !gk.plan || gk.plan.shot !== b.shot || G.time >= gk.plan.decideAt;
@@ -15658,9 +15746,44 @@ const Game2D = (() => {
       if (styleOf(p.team) === 'poss' && Math.random() < 0.18) { aiPass(p, false, true); return; }
       if (press > 0.85 && Math.random() < 0.7) { aiPass(p, false, false); return; }
       if (G.D && p.team === 1 && tacticBias(1) < -0.4 && dGoal > 40 && Math.random() < 0.25) { aiPass(p, false, true); return; } // winning late: keep the ball
-      if (Math.random() < 0.1) { aiPass(p, false, false); return; }
+      // a team-mate in a better spot than me (further up, in space, the lane free): play it, more readily under pressure
+      if (dGoal > 14) {
+        const mySp = Math.min(6, nearestOppDist(p)), offL = offLineY(p.team);
+        let bq = null, bv = -1e9;
+        for (const q of G.players) {
+          if (q.out || q.team !== p.team || q === p || q.gk) continue;
+          const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+          if (d < 5 || d > 34 || isOffside(q, p.y, p.team, offL)) continue;
+          const lane = laneOpen(p, q); if (lane < 1.1) continue;
+          const v = dy * fwd * 0.11 + Math.min(6, nearestOppDist(q)) * 0.45 + Math.min(lane, 4) * 0.35 - d * 0.02 + (q.runT > 0 && dy * fwd > 3 ? 0.9 : 0);
+          if (v > bv) { bv = v; bq = q; }
+        }
+        const need = 1.9 - press * 1.6 + (styleOf(p.team) === 'poss' ? -0.5 : 0) + (styleOf(p.team) === 'counter' ? 0.4 : 0);
+        if (bq && bv - mySp * 0.45 > need && Math.random() < 0.65) {
+          const dq = dist(p, bq), lob = dq > 30 && laneOpen(p, bq) < 2;
+          passTo(p, bq, nrm(bq.x - p.x, bq.y - p.y), lob, bq.runT > 0 && (bq.y - p.y) * fwd > 4);
+          return;
+        }
+      }
+      if (Math.random() < 0.06) { aiPass(p, false, false); return; }
     }
     let tx = (PW / 2 - p.x) * (dGoal < 30 ? 0.5 : 0.2), ty = fwd * 10;
+    // look for the open lane: a few directions forward and to the sides, the one with the most room wins
+    if (!p.dribDir || (p.dribT = (p.dribT || 0) - dt) <= 0) {
+      p.dribT = 0.25;
+      let bd = null, bs = -1e9;
+      for (const a0 of [-1.1, -0.7, -0.35, 0, 0.35, 0.7, 1.1]) {
+        const base = Math.atan2(fwd, (PW / 2 - p.x) * (dGoal < 30 ? 0.05 : 0.02)), an = base + a0;
+        const ux = Math.cos(an), uy = Math.sin(an), px = p.x + ux * 4, py = p.y + uy * 4;
+        if (px < 1.5 || px > PW - 1.5) continue;
+        let room = 8;
+        for (const o of G.players) if (!o.out && o.team !== p.team) room = Math.min(room, Math.hypot(o.x - px, o.y - py) - (o.gk ? 1.5 : 0));
+        const s = Math.min(room, 6) * 0.8 + uy * fwd * 1.6 - Math.abs(a0) * 0.35;
+        if (s > bs) { bs = s; bd = { x: ux, y: uy }; }
+      }
+      p.dribDir = bd;
+    }
+    if (p.dribDir) { tx = p.dribDir.x * 10; ty = p.dribDir.y * 10; }
     let opp = null, od = 99;
     for (const o of G.players) if (!o.out && o.team !== p.team) { const d = dist(o, p); if (d < od && (o.y - p.y) * fwd > -2) { od = d; opp = o; } }
     // a real dribbling move against a defender in front: the better his skill stars (and tricksters), the more often he tries one
@@ -15695,10 +15818,10 @@ const Game2D = (() => {
       if (d < 4 || d > (G.restartHold && G.setKind === 'throw' ? THROW_MAX : shortOnly ? 22 : 46)) continue;
       if (isOffside(q, p.y, p.team, offL)) continue;
       const open = laneOpen(p, q);
-      const lob = !shortOnly && ((open < 1.6 && d > 14) || d > 32);
+      const lob = !shortOnly && ((open < 1.1 && d > 18) || d > 34);
       const space = Math.min(6, nearestOppDist(q));
       const prog = dy * fwd;
-      let s = space * 0.55 + Math.min(open, 5) * (lob ? 0.15 : 0.6) + prog * 0.09 - d * 0.03 - (lob ? 0.8 : 0) + Math.random() * 1.1 + (forceLong ? d * 0.06 : 0);
+      let s = space * 0.55 + Math.min(open, 5) * (lob ? 0.15 : 0.6) + prog * 0.09 - d * 0.03 - (lob ? 1.3 : 0) + Math.random() * 1.1 + (forceLong ? d * 0.06 : 0);
       const through = !shortOnly && q.runT > 0 && prog > 4;
       if (through) s += 1.6;
       if (G.solo && q.pid === G.solo && p.team === 0) s += 0.8 + (G.callT > 0 ? 3.5 : 0);
@@ -15759,7 +15882,10 @@ const Game2D = (() => {
       if (G.restartHold && G.restartSpot) { b.x = G.restartSpot.x; b.y = G.restartSpot.y; b.z = G.setKind === 'throw' ? 2.05 : 0; b.vx = b.vy = b.vz = 0; return; }
       if (o.gk && inBoxOf(o.team, o.x, o.y)) { b.x = o.x + o.dx * 0.28; b.y = o.y + o.dy * 0.28; b.z = 1.0 + o.gz; b.vx = o.vx; b.vy = o.vy; b.vz = 0; return; } // in his hands
       const sp = Math.hypot(o.vx, o.vy);
-      const off = 0.5 + Math.min(0.35, sp * 0.045) + Math.sin(o.anim * 2.2) * 0.07;
+      // touch by touch: each touch pushes the ball ahead, he runs onto it; at a sprint the touches are longer
+      const tu = (((o.anim || 0) * 2.2) / (Math.PI * 2) % 1 + 1) % 1, knock = Math.min(1, sp / 7.5);
+      const off = 0.48 + Math.min(0.3, sp * 0.04) + (0.05 + 0.32 * knock * knock) * Math.pow(1 - tu, 1.6) * (sp > 1.2 ? 1 : 0.3);
+      o.touchU = tu;
       b.x = o.x + o.dx * off; b.y = o.y + o.dy * off; b.z = 0; b.vx = o.vx; b.vy = o.vy; b.vz = 0;
       if (o.sk && (o.sk.anim || o.sk.kind) === 'roll') {
         // carretilha: the sole drags the ball across in front of the body, from one side to the other
@@ -17175,10 +17301,10 @@ const Game2D = (() => {
     let lift = 0;
     const cel = G.state === 'goal' && G.celebr && G.celebr.kind && p === G.celebr.scorer ? G.celebr : null, cp = celOf(p);
     if (cel) {
-      const ct = G.time - cel.t0; e.arms = 'cheer';
+      const ct = G.time - cel.t0; e.arms = 'cheer'; e.cel = { kind: cel.kind, ct };
       if (cel.kind === 'flip') { lift += ct < 0.9 ? Math.abs(Math.sin(ct * Math.PI / 0.9)) * 1.0 : 0; e.flipRot = ct < 0.9 ? ct / 0.9 * Math.PI * 2 : 0; }
       else if (cel.kind === 'screw' || cel.kind === 'rocket') lift += ct < 1.2 ? Math.abs(Math.sin(ct * Math.PI / 1.2)) * 1.1 : 0;
-      else lift += Math.abs(Math.sin(ct * 7)) * 0.18;
+      else if (!CEL3D_STILL.has(cel.kind)) lift += Math.abs(Math.sin(ct * 7)) * (cel.kind === 'dance' || cel.kind === 'conga' ? 0.08 : 0.18);
     } else if (cp) { e.arms = 'up'; lift += Math.abs(Math.sin(cp.ct * 6)) * 0.12; }
     if (p.jmp > 0) lift += Math.sin(Math.PI * clamp(1 - p.jmp / 0.8, 0, 1)) * 0.65;
     if (p.gk && !diving) lift += (rp ? p.rGz || 0 : p.gz || 0) * 0.55;
@@ -17211,6 +17337,8 @@ const Game2D = (() => {
       e.jump = lift;
     }
     if (!rp && G.restartHold && G.setKind === 'throw' && b.owner === p) e.throwUp = true;
+    if (!rp && b.owner === p && Math.hypot(p.vx || 0, p.vy || 0) > 1.2) e.touch = p.touchU;
+    if (!rp && !G.auto && p === G.ctrl && b.owner === p && G.input.shootDown && G.input.hold > 0.08 && !p.gk) e.charge = clamp(G.input.hold, 0, 1); // winding up the shot
     if (p.gk && G.state === 'play' && Math.hypot(b.x - p.x, b.y - p.y) < 22) e.gkReady = true;
     return Object.assign(e, extra || {});
   }
@@ -18418,7 +18546,7 @@ const Game2D = (() => {
     });
   }
 
-  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, get _G() { return G; } };
+  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }
