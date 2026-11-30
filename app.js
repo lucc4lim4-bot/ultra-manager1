@@ -4246,6 +4246,7 @@ async function persistWallet() {
   await IDB.set('wallet', JSON.parse(JSON.stringify(WALLET)));
 }
 function awardFutcoins(n, reason) {
+  return; // V89: no more FutCoins (every club is free to pick)
   WALLET.coins += n;
   WALLET.log.unshift({ n, reason, t: Date.now() });
   if (WALLET.log.length > 60) WALLET.log.length = 60;
@@ -6403,6 +6404,21 @@ function supplierOf(teamId) {
   if ((t.fin || 0) >= 3 || ((t.c === 'BRA' || t.c === 'ARG') && (t.fin || 0) >= 2)) return h % 4; // big clubs wear the big brands
   return h % SP_SUPS.length;
 }
+// the advertising boards around the pitch: the brands of the game (both clubs' shirt sponsors and kit makers, the user's deals, then other real brands)
+function boardBrands(hId, aId) {
+  const out = [], seen = new Set();
+  const addB = (b) => { if (b == null || b < 0 || !SP_BRANDS[b] || seen.has('b' + b)) return; seen.add('b' + b); const x = SP_BRANDS[b], lg = x[4] || { sh: b % 9, c1: '#0b1d3d', c2: '#ffffff' }; out.push({ name: x[1], c1: lg.c1, c2: lg.c2, lg, icon: spIconOf(b) }); };
+  const addS = (k) => { if (k == null || k < 0 || !SP_SUPS[k] || seen.has('s' + k)) return; seen.add('s' + k); const x = SP_SUPS[k]; out.push({ name: String(x.n).toUpperCase(), c1: x.c1 || '#111111', c2: x.c2 || '#ffffff', lg: { sh: x.sh || 0, c1: x.c1 || '#111111', c2: x.c2 || '#ffffff' }, icon: x.ic || 'star' }); };
+  try {
+    for (const id of [hId, aId]) if (id) { addB(sponsBrandOf(id)); addS(supplierOf(id)); }
+    const s = typeof sponsActive === 'function' ? sponsActive() : null;
+    if (s) { for (const k of ['std', 'shirt', 'sec1', 'sec2']) if (s[k] && s[k].b != null) addB(s[k].b); if (s.kit && s.kit.b != null) addS(s.kit.b); }
+    const real = SP_BRANDS.map((x, i) => (x[5] ? i : -1)).filter((i) => i >= 0);
+    let h = hashStr('bd' + (hId || 0));
+    for (let n = 0; out.length < 14 && n < 60; n++) { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; addB(real.length ? real[h % real.length] : h % SP_BRANDS.length); }
+  } catch (e) { /* the boards fall back to the game's own names */ }
+  return out;
+}
 
 /* ===================== torcida: humor, reclamações, eventos inesperados e torcidas organizadas (só no Brasil) ===================== */
 // S.fans = { team, mood 0-100, org 0-100, recent: [letters], lastEv, lastCompl, lastOrg, ev: n, hist: [{d,t,r}] }
@@ -7465,6 +7481,7 @@ function render() {
 }
 const AFTER = [];
 function afterRender() {
+  try { fitNav(); } catch (e) {}
   while (AFTER.length) { try { AFTER.shift()(); } catch (e) { console.error(e); } }
 }
 function later(fn) { AFTER.push(fn); }
@@ -8030,7 +8047,8 @@ function applyUIPref() {
   h.dataset.uisize = UIPREF.size || 'm';
   h.dataset.uimotion = UIPREF.motion || 'full';
   h.dataset.uidense = UIPREF.dense ? '1' : '0';
-  h.dataset.uinav = UIPREF.nav || 'auto';
+  h.dataset.uilayout = UIPREF.layout || 'classic';
+  h.dataset.uinav = UIPREF.layout === 'dock' ? 'bottom' : (UIPREF.nav || 'auto');
   h.dataset.uifont = UIPREF.font || 'modern';
   const mc = document.querySelector('meta[name="theme-color"]') || (() => { const m = document.createElement('meta'); m.name = 'theme-color'; document.head.appendChild(m); return m; })();
   mc.content = (UI_THEMES.find(([k]) => k === th) || UI_THEMES[0])[3][0];
@@ -8060,7 +8078,9 @@ function viewUISettings() {
       ${setRow('Tamanho da interface', 'Aumenta ou diminui textos e botões', setSeg('u', 'size', 's', [['s', 'Pequeno'], ['m', 'Normal'], ['l', 'Grande']], UIPREF.size || 'm'))}
       ${setRow('Fonte', 'Moderna é a mais fácil de ler', setSeg('u', 'font', 's', [['modern', 'Moderna'], ['sport', 'Esportiva'], ['system', 'Do aparelho']], UIPREF.font || 'modern'))}
       ${setRow('Espaçamento', 'Compacto mostra mais coisas por tela', setSeg('u', 'dense', 'b', [['0', 'Confortável'], ['1', 'Compacto']], UIPREF.dense ? 1 : 0))}
-      ${setRow('Menu das seções', 'No celular, a barra inferior fica ao alcance do polegar', setSeg('u', 'nav', 's', [['auto', 'Automático'], ['top', 'Sempre em cima'], ['bottom', 'Sempre embaixo']], UIPREF.nav || 'auto'))}
+      ${setRow('Layout', 'Muda onde ficam o menu das seções, o clube e os botões', setSeg('u', 'layout', 's', [['classic', 'Clássico'], ['side', 'Menu lateral'], ['console', 'Console'], ['dock', 'Dock']], UIPREF.layout || 'classic'))}
+      ${setRow('Central', 'Onde ficam as notícias e os resultados na Central', setSeg('u', 'hub', 's', [['right', 'À direita'], ['left', 'À esquerda'], ['stack', 'Embaixo']], UIPREF.hub || 'right'))}
+      ${setRow('Menu no celular', 'No celular, a barra inferior fica ao alcance do polegar', setSeg('u', 'nav', 's', [['auto', 'Automático'], ['top', 'Sempre em cima'], ['bottom', 'Sempre embaixo']], UIPREF.nav || 'auto'))}
       ${setRow('Animações', 'Reduzidas deixa tudo instantâneo', setSeg('u', 'motion', 's', [['full', 'Completas'], ['low', 'Reduzidas']], UIPREF.motion || 'full'))}
       ${setRow('Fundo animado da tela inicial', 'Rede de luzes com ondas em cadeia', setSwitch('u', 'fx', uiOn('fx')))}`;
   } else if (tab === 'match') {
@@ -8123,7 +8143,7 @@ act('uiSet', (el) => {
   st[k] = ty === 'b' ? v === '1' : ty === 'n' ? +v : v;
   if (st === G2PREF) saveG2Pref(); else { saveUIPref(); applyUIPref(); }
   refreshModal();
-  if (UI.screen === 'career' && st === UIPREF && ['miniTable', 'upNext', 'lastRound', 'newsBox', 'nav', 'luStyle'].includes(k)) render();
+  if (UI.screen === 'career' && st === UIPREF && ['miniTable', 'upNext', 'lastRound', 'newsBox', 'nav', 'luStyle', 'layout', 'hub'].includes(k)) render();
 });
 act('installApp', async () => {
   const ev = window.__umInstall;
@@ -8234,7 +8254,7 @@ function viewStart() {
   if (uiOn('fx')) setTimeout(() => StartFX.mount(), 0);
   return `<div class="start"><canvas class="start-fx" aria-hidden="true"></canvas><div class="start-aura" aria-hidden="true"></div>
     <div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">ULTRA MANAGER</span></div>
-      <div class="row">${coinPill()}<span class="chip">${WALLET.owned.length} ${WALLET.owned.length === 1 ? 'time' : 'times'}</span></div></div>
+      <div class="row"></div></div>
     <div class="start-main">
       <div>
         <div class="title-xl">ULTRA<span class="b">MANAGER</span></div>
@@ -8248,14 +8268,13 @@ function viewStart() {
         <button class="menu-btn" data-a="openFriendly"><span class="ic">🎮</span><span>Amistoso<small>Partida 2D contra o computador com qualquer time do jogo</small></span></button>
         <button class="menu-btn" data-a="openFriendlyNet"><span class="ic">🌐</span><span>Amistoso online<small>Sala com código: jogue contra um amigo, com intervalo e mentalidade</small></span></button>
         <button class="menu-btn" data-a="openPenCup"><span class="ic">🥅</span><span>Copa de Pênaltis<small>Mata-mata de disputas: você bate e defende, alternando, contra o computador</small></span></button>
-        <button class="menu-btn" data-a="openStore"><span class="ic">🛒</span><span>Comprar times<small>${INFINITE_COINS ? 'FutCoins infinitas: escolha qualquer clube' : 'Use FutCoins ganhos em títulos'}</small></span></button>
         <button class="menu-btn" data-a="openCrests"><span class="ic">🛡</span><span>Escudos dos times<small>Troque por imagens suas, uma a uma ou em lote</small></span></button>
         <label class="menu-btn" style="cursor:pointer"><span class="ic">⤓</span><span>Importar save<small>Arquivo .json exportado antes</small></span><input type="file" accept=".umsave,.json,.gz,application/json" data-a="importSave" class="hide"></label>
         <button class="menu-btn" data-a="openUISettings"><span class="ic">⚙</span><span>Configurações<small>Interface (6 estilos), tamanho e animações</small></span></button>
         <button class="menu-btn" data-a="howTo"><span class="ic">?</span><span>Como jogar<small>Controles da partida e dicas</small></span></button>
       </div>
     </div>
-    <div class="center dim" style="padding:14px;font-size:12px">Escudos gerados são ilustrações originais; troque o de qualquer time por uma imagem sua em Escudos dos times, na loja ou na ficha do clube. Dados de jogadores: FC 27/FC 26, FIFA 22 e FIFA 17; elencos brasileiros montados a partir de conhecimento público.</div>
+    <div class="center dim" style="padding:14px;font-size:12px">Escudos gerados são ilustrações originais; troque o de qualquer time por uma imagem sua em Escudos dos times ou na ficha do clube. Dados de jogadores: FC 27/FC 26, FIFA 22 e FIFA 17; elencos brasileiros montados a partir de conhecimento público.</div>
   </div>`;
 }
 act('newCareer', () => {
@@ -8324,8 +8343,6 @@ act('howTo', () => {
       <h3 style="font-size:20px">Controles da partida jogável</h3>
       <p class="help-keys">Teclado: <span class="kbd">WASD</span>/<span class="kbd">setas</span> mover · <span class="kbd">J</span> passe · <span class="kbd">K</span> chute (segure para mais força) · <span class="kbd">L</span> lançamento · <span class="kbd">Shift</span> correr · <span class="kbd">J</span> sem a bola: trocar jogador · <span class="kbd">K</span> sem a bola: carrinho.</p>
       <p class="help-keys">Toque: joystick à esquerda, botões PASSE, CHUTE, LANÇAR e CORRER à direita.</p>
-      <h3 style="font-size:20px">FutCoins</h3>
-      <p class="muted">${INFINITE_COINS ? 'As FutCoins estão infinitas para todos: compre quantos times quiser na loja e comece a carreira (ou a próxima temporada) em qualquer um deles. Os títulos continuam mostrando quanto renderiam (Ultra Liga 150, Champions 100, Copa do Mundo 125, liga nacional 80, copa nacional 75…).' : 'Cada título rende FutCoins (Ultra Liga 150, Champions 100, Copa do Mundo 125, liga nacional 80, copa nacional 75…). Use para comprar qualquer time e começar nele.'}</p>
     </div>`, '<button class="btn primary" data-a="closeModal">Entendi</button>'));
 });
 
@@ -8410,14 +8427,13 @@ function viewWizard() {
   } else {
     body = viewOffers();
   }
-  return `<div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">NOVA CARREIRA</span></div>${coinPill()}</div>
+  return `<div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">NOVA CARREIRA</span></div></div>
     <div class="wizard"><div class="steps">${steps}</div><div class="muted up" style="font-size:12px;margin-bottom:6px">Passo ${w.step + 1} de ${WIZ_STEPS.length} · ${WIZ_STEPS[w.step]}</div>${body}</div>`;
 }
 function viewOffers() {
   const w = UI.wiz;
   if (!w.offers) return '<div class="empty">Preparando propostas…</div>';
   const isNat = w.kind === 'national';
-  const owned = WALLET.owned.filter((k) => S && Object.values(S.teams).some((t) => t.key === k && validCareerTeam(t.id)));
   const card = (o) => {
     const t = S.teams[o.team];
     const r = t.isNat ? nationRating(t.code) : teamRating(t.id);
@@ -8438,13 +8454,8 @@ function viewOffers() {
       <span class="muted" style="font-size:13px">${w.noFire ? 'A diretoria nunca vai te demitir nesta carreira.' : 'Ative para jogar sem risco de demissão.'}</span>
       <span class="grow"></span>
       ${!isNat ? '<button class="btn" data-a="openSwap">🔄 Trocar times</button>' : ''}
-      <button class="btn" data-a="openStore">🛒 Comprar times</button>
       <button class="btn" data-a="wizReroll">Outras propostas</button>
     </div>
-    ${owned.length ? `<div class="panel" style="margin-top:16px"><h3>Meus times <span class="sub">comprados com FutCoins</span></h3><div class="row wrap">${owned.map((k) => {
-      const t = Object.values(S.teams).find((x) => x.key === k);
-      return `<button class="btn" data-a="pickOffer" data-id="${t.id}">${crest(t, 22)} ${esc(t.n)}</button>`;
-    }).join('')}</div></div>` : (WALLET.owned.length ? '<p class="muted" style="font-size:13px">Seus times comprados não existem neste ano/modo.</p>' : '')}
     ${viewAnyClub()}
     <div class="row" style="margin-top:18px"><button class="btn" data-a="wizBack">Voltar</button></div>`;
 }
@@ -8816,7 +8827,7 @@ function viewCareer() {
   const conf = Math.round(S.board.conf);
   const segs = 10, on = Math.round(conf / 10);
   const cls = conf < 30 ? 'low' : conf < 55 ? 'mid' : '';
-  const nav = navTabs().map(([k, l]) => `<button class="${UI.tab === k ? 'on' : ''}" data-a="tab" data-t="${k}"><span class="ni" aria-hidden="true">${NAV_ICONS[k] || '•'}</span><span class="nl">${l}</span>${k === 'inbox' && un ? `<span class="badge">${un}</span>` : ''}</button>`).join('');
+  const nav = navTabs().map(([k, l]) => `<button class="${UI.tab === k ? 'on' : ''}" data-a="tab" data-t="${k}" title="${esc(l)}"><span class="ni" aria-hidden="true">${NAV_ICONS[k] || '•'}</span><span class="nl">${l}</span>${k === 'inbox' && un ? `<span class="badge">${un}</span>` : ''}</button>`).join('');
   let content = '';
   if (UI.tab === 'central') content = viewCentral();
   else if (UI.tab === 'inbox') content = viewInbox();
@@ -8831,16 +8842,30 @@ function viewCareer() {
   else if (S.pendingEnd && !UI.seasonOpen && !UI.celebrating) later(() => openSeasonEnd());
   return `<header class="topbar"><div class="topbar-in">
       <div class="logo-mark" title="Ultra Manager">UM</div>
-      <nav class="nav" aria-label="Seções">${nav}</nav>
+      <div class="nav-wrap"><button class="nav-lr" data-a="tabStep" data-d="-1" aria-label="Seção anterior" title="Seção anterior (L1)"><span class="pk">L1</span>‹</button><nav class="nav" aria-label="Seções">${nav}</nav><button class="nav-lr" data-a="tabStep" data-d="1" aria-label="Próxima seção" title="Próxima seção (R1)">›<span class="pk">R1</span></button></div>
       <div class="club-chip" ${S.coach.unemployed ? '' : `data-a="openTeam" data-id="${t.id}" role="button" tabindex="0" title="Ver o clube" style="cursor:pointer"`}>${S.coach.unemployed ? `<span class="chip">Sem clube</span>` : `${crest(t, 34)}<div><div class="nm">${esc(t.n)}</div><div class="conf-bar ${cls}" title="Confiança da diretoria: ${conf}%">${Array.from({ length: segs }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div></div>`}</div>
       ${S.dual && !S.coach.unemployed ? `<button class="btn sm dual-sw" data-a="dualSw" title="Alternar entre o clube e a seleção">${crest(S.teams[S.user.team === S.dual.club ? S.dual.nat : S.dual.club], 20)} ${S.user.team === S.dual.club ? 'Ir para a seleção' : 'Ir para o clube'}</button>` : ''}
-      ${coinPill()}
-      <button class="icon-btn" data-a="openSearch" aria-label="Busca rápida" title="Busca rápida ( / )">🔍</button>
+      <div class="tb-acts"><button class="icon-btn" data-a="openSearch" aria-label="Busca rápida" title="Busca rápida ( / )">🔍</button>
       <button class="icon-btn" data-a="openUISettings" aria-label="Configurações" title="Configurações ( , )">⚙</button>
-      <button class="icon-btn" data-a="openMenu" aria-label="Menu">☰</button>
+      <button class="icon-btn" data-a="openMenu" aria-label="Menu">☰</button></div>
     </div></header>
     <main class="page">${content}</main>`;
 }
+act('tabStep', (el) => { const t = navTabs(), i = Math.max(0, t.findIndex((x) => x[0] === UI.tab)); UI.tab = t[(i + (+el.dataset.d || 1) + t.length) % t.length][0]; render(); window.scrollTo(0, 0); });
+// the section bar never cuts a tab in half: it tightens, then shows only icons (the open one keeps its name), and only then scrolls
+function fitNav() {
+  const n = document.querySelector('.topbar .nav'); if (!n) return;
+  n.classList.remove('tight', 'icons');
+  const lay = document.documentElement.dataset.uilayout;
+  if (lay === 'side' && innerWidth > 760) return;
+  if (getComputedStyle(n).position === 'fixed') return; // phone bar at the bottom: always fits
+  const over = () => n.scrollWidth > n.clientWidth + 2;
+  if (over()) n.classList.add('tight');
+  if (over()) n.classList.add('icons');
+  n.classList.toggle('scrolls', over());
+  const on = n.querySelector('button.on'); if (on && over()) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+if (typeof window !== 'undefined') { let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(fitNav); }); }
 act('dualSw', () => { dualSwitch(); UI.tab = 'central'; UI.sub = {}; render(); toast(userIsNat() ? `Modo seleção: ${teamName(S.user.team)}` : `Modo clube: ${teamName(S.user.team)}`); });
 act('tab', (el) => { UI.tab = el.dataset.t; render(); window.scrollTo(0, 0); });
 act('goHub', () => { UI.screen = 'career'; UI.tab = 'central'; closeAllModals(); render(); });
@@ -8853,7 +8878,6 @@ act('openMenu', () => {
     ${S.pl ? '<button class="menu-btn" data-a="openPlLook"><span class="ic">🎨</span><span>Personalizar jogador<small>Pele, cabelo, barba, chuteira, número</small></span></button>' : '<button class="menu-btn" data-a="openCoachLook"><span class="ic">🧢</span><span>Perfil do técnico<small>Nome, nacionalidade, estilo e aparência</small></span></button>'}
     <button class="menu-btn" data-a="openKit"><span class="ic">👕</span><span>Uniforme<small>Cores e padrões da camisa, calção e meias (casa e fora)</small></span></button>
     <button class="menu-btn" data-a="openCrestsInGame"><span class="ic">🛡</span><span>Escudos dos times<small>Use imagens suas, uma a uma ou em lote</small></span></button>
-    <button class="menu-btn" data-a="openStoreInGame"><span class="ic">🛒</span><span>Loja de times<small>${INFINITE_COINS ? 'FutCoins infinitas' : WALLET.coins + ' FutCoins disponíveis'}</small></span></button>
     <button class="menu-btn" data-a="openUISettings"><span class="ic">⚙</span><span>Configurações<small>Interface, tamanho e animações</small></span></button>
     <button class="menu-btn" data-a="howTo"><span class="ic">?</span><span>Como jogar</span></button>
     <button class="menu-btn" data-a="adminOpen"><span class="ic">🔐</span><span>Admin<small>Injetar dinheiro no clube (pede código)</small></span></button>
@@ -8921,7 +8945,7 @@ function viewCentral() {
   const taskHtml = (S.pl ? plTasks() : tasks).map(([ic, txt, tab]) => `<button class="task" data-a="tab" data-t="${tab}"><span class="ic">${ic}</span><span class="grow">${txt}</span><span class="dim">›</span></button>`).join('');
   return `<div class="hub2">
     ${hubHero(nm, sub, advance, today, days)}
-    <div class="hub2-grid">
+    <div class="hub2-grid hub-${UIPREF.hub || 'right'}">
       <section class="col" style="gap:16px">
         ${taskHtml ? `<div class="panel hub-tasks"><h3>Pendências</h3><div class="task-list">${taskHtml}</div></div>` : ''}
         ${S.pl ? viewPlTiles() : viewTeamData()}
@@ -9444,7 +9468,7 @@ function portraitSvg(p, o = {}) {
 // card tier from the overall, as in the card games: bronze, silver, gold, special
 const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu');
 // look of the players in the lineup: 'fig' = the little player with the rating beside and the name below, 'card' = FIFA-style card, 'list' = rows
-if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
+if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
 const luStyle = () => (UIPREF.luStyle === 'card' || UIPREF.luStyle === 'list' ? UIPREF.luStyle : UIPREF.luList === true ? 'list' : 'fig');
 function fifaCard(p, o = {}) {
   const pos = o.pos || p.p, ovr = o.ovr != null ? o.ovr : p.o, t = S.teams[p.t];
@@ -10612,7 +10636,7 @@ function viewGallery() {
   const hist = UI.histAll ? all : all.filter((h) => !minor(h));
   const hidden = all.length - hist.length;
   return `<div class="panel" style="margin-bottom:16px"><h3>Seus títulos <span class="sub">${tr.length} conquista${tr.length === 1 ? '' : 's'}</span></h3>
-      ${tr.length ? `<div class="trophy-grid">${tr.map((t) => `<div class="trophy-card">${trophySVG(t.key, 70)}<div style="font-weight:700;margin-top:6px">${esc(t.name)}</div><div class="muted" style="font-size:13px">${esc(t.season)} · ${esc(t.teamN)}</div>${t.coins ? `<div class="coin-pill" style="margin-top:6px;font-size:13px;padding:2px 8px 2px 4px"><span class="coin">F</span>+${t.coins}</div>` : ''}</div>`).join('')}</div>` : '<div class="empty">Nenhum título ainda. A primeira taça vem!</div>'}</div>
+      ${tr.length ? `<div class="trophy-grid">${tr.map((t) => `<div class="trophy-card">${trophySVG(t.key, 70)}<div style="font-weight:700;margin-top:6px">${esc(t.name)}</div><div class="muted" style="font-size:13px">${esc(t.season)} · ${esc(t.teamN)}</div></div>`).join('')}</div>` : '<div class="empty">Nenhum título ainda. A primeira taça vem!</div>'}</div>
     <div class="grid g2"><div class="panel"><h3>Títulos ${esc(tA(uid, 'do'))} <span class="sub">nesta carreira</span></h3>${clubTitles.length ? clubTitles.map((t) => `<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line)">🏆 <span class="grow">${esc(t.name)}</span><span class="muted">${esc(t.season)}</span></div>`).join('') : '<div class="muted">Nenhum ainda.</div>'}</div>
     <div class="panel"><div class="row wrap" style="margin-bottom:8px"><h3 class="grow" style="margin:0">Campeões das temporadas</h3>${hidden || UI.histAll ? `<button class="btn sm" data-a="histAll">${UI.histAll ? 'Só as principais' : `Todas as ligas (+${hidden})`}</button>` : ''}</div><div style="max-height:420px;overflow:auto">${hist.map((h) => `<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line);font-size:14px">${S.teams[h.ch] ? crest(h.ch, 18) : ''}<span class="grow"><b>${esc(h.chN)}</b> · ${esc(h.name)}</span><span class="muted">${esc(h.season)}</span></div>`).join('') || '<div class="muted">A primeira temporada ainda está em andamento.</div>'}</div></div></div>`;
 }
@@ -10631,8 +10655,7 @@ function viewCareerStats() {
     </div>
     <div class="grid g2"><div class="panel"><h3>Clubes</h3>${c.hist.map((h) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)">${S.teams[h.team] ? crest(h.team, 22) : ''}<span class="grow">${esc(h.n)}</span><span class="muted" style="font-size:13px">${fmtDate(h.from, 'short')}/${yearOf(h.from)} – ${fmtDate(h.to, 'short')}/${yearOf(h.to)} · ${esc(h.why)}</span></div>`).join('')}
       ${!c.unemployed ? `<div class="row" style="padding:6px 0">${crest(S.user.team, 22)}<span class="grow"><b>${esc(teamName(S.user.team))}</b></span><span class="chip on">Atual</span></div>` : ''}</div>
-    <div class="panel"><h3>FutCoins</h3><div class="row">${coinPill()}<span class="muted">${WALLET.owned.length} times comprados</span></div>
-      <div style="margin-top:10px">${WALLET.log.slice(0, 12).map((l) => `<div class="row" style="padding:4px 0;font-size:14px;border-bottom:1px solid var(--line)"><span class="grow">${esc(l.reason)}</span><b style="color:${l.n >= 0 ? 'var(--win)' : 'var(--loss)'}">${l.n >= 0 ? '+' : ''}${l.n}</b></div>`).join('') || `<div class="muted">${INFINITE_COINS ? 'FutCoins infinitas ativadas: compre times à vontade.' : 'Ganhe títulos para receber FutCoins.'}</div>`}</div></div></div>`;
+    </div>`;
 }
 
 // ---------- board
@@ -11213,7 +11236,6 @@ function showCelebration() {
       <canvas class="title-scene" width="640" height="380"></canvas>
       <div class="champ">CAMPEÃO!</div>
       <div class="row" style="justify-content:center;gap:12px;margin-top:12px">${crest(t, 48)}<span class="disp" style="font-size:34px;font-weight:800">${esc(t.n)}</span></div>
-      ${tr.coins ? `<div class="coin-pill" style="margin-top:14px;font-size:20px"><span class="coin">F</span>+${tr.coins} FutCoins</div>` : ''}
       <div style="margin-top:22px"><button class="btn primary big" id="cel-ok">Continuar</button></div></div>`;
   document.body.appendChild(wrap);
   const cv = wrap.querySelector('canvas:not(.title-scene)');
@@ -11250,17 +11272,16 @@ function openSeasonEnd() {
   const uid = sum.team;
   const t = S.teams[uid];
   const offers = (sum.offers || []).map((id) => S.teams[id]).filter(Boolean);
-  const owned = WALLET.owned.map((k) => Object.values(S.teams).find((x) => x.key === k)).filter((x) => x && validCareerTeam(x.id) && x.id !== uid);
   const jobless = sum.unemployed || S.coach.unemployed;
   openModal(() => modalShell('Fim de temporada', `
     <div class="row wrap" style="gap:16px">${jobless ? '<div class="logo-mark" style="width:64px;height:64px;font-size:22px">UM</div>' : crest(t, 64)}<div class="grow"><div class="disp" style="font-size:30px;font-weight:800">${jobless ? esc(S.coach.name) + ' · sem clube' : esc(t.n)}</div>
       <div class="muted">${jobless ? 'Você terminou a temporada sem clube. Aceite uma das propostas ou continue no mercado de trabalho.' : ''}${sum.league ? `${sum.pos}º lugar na ${esc(sum.league)}` : ''}${sum.relegated ? ' · <b style="color:var(--loss)">rebaixado</b>' : ''}${sum.promoted ? ' · <b style="color:var(--win)">promovido</b>' : ''}</div></div>
-      ${sum.coins ? `<div class="coin-pill" style="font-size:18px"><span class="coin">F</span>+${sum.coins}</div>` : ''}</div>
+      </div>
     <div class="grid g3" style="margin-top:16px;${jobless ? 'display:none' : ''}">
       <div class="stat-tile"><div class="k">Objetivo</div><div class="v" style="font-size:18px">${esc(sum.obj)}</div><div style="color:${sum.objOk ? 'var(--win)' : sum.objOk === false ? 'var(--loss)' : 'var(--muted)'};font-weight:700;font-size:13px">${sum.objOk ? 'Cumprido' : sum.objOk === false ? 'Não cumprido' : '—'}</div></div>
       <div class="stat-tile"><div class="k">Confiança</div><div class="v">${sum.conf}%</div></div>
       <div class="stat-tile"><div class="k">Nota do técnico</div><div class="v">${(sum.rating / 10).toFixed(1)}</div></div></div>
-    ${sum.titles.length ? `<div class="panel" style="margin-top:14px"><h3>Títulos da temporada</h3><div class="trophy-grid">${sum.titles.map((tr) => `<div class="trophy-card">${trophySVG(tr.key, 56)}<div style="font-weight:700">${esc(tr.name)}</div><div class="muted" style="font-size:12px">+${tr.coins} FutCoins</div></div>`).join('')}</div></div>` : ''}
+    ${sum.titles.length ? `<div class="panel" style="margin-top:14px"><h3>Títulos da temporada</h3><div class="trophy-grid">${sum.titles.map((tr) => `<div class="trophy-card">${trophySVG(tr.key, 56)}<div style="font-weight:700">${esc(tr.name)}</div><div class="muted" style="font-size:12px">${esc(String(tr.season || ''))}</div></div>`).join('')}</div></div>` : ''}
     ${sum.fired ? `<div class="panel" style="margin-top:14px;border-color:var(--loss)"><b>A diretoria decidiu encerrar o seu contrato.</b> Escolha uma das propostas abaixo ou procure trabalho no mercado.</div>` : ''}
     <h3 style="font-size:22px;margin:18px 0 8px">Propostas para a próxima temporada</h3>
     <div class="choice-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">${offers.map((o) => {
@@ -11270,9 +11291,16 @@ function openSeasonEnd() {
       else if (S.mode === 'normal') { const lg = S.normal.find((l) => l.teams.includes(o.id) || l.bank.includes(o.id)); where = lg ? (lg.teams.includes(o.id) ? lg.name : lg.tiers ? BRA_TIER_NAMES[braTierOf(lg, o.id)] : LEAGUE_NAMES2[lg.id] || '2ª divisão') : ''; }
       return `<button class="offer" data-a="endPick" data-id="${o.id}"><div class="row">${crest(o, 40)}<div class="grow"><div class="tn" style="font-size:20px">${esc(o.n)}</div><div class="muted" style="font-size:12px">${esc(where)}</div></div></div><div class="row">${starStr(r)}</div><span class="btn xs primary" style="align-self:flex-start">Aceitar</span></button>`;
     }).join('')}</div>
-    ${owned.length ? `<div class="panel" style="margin-top:14px"><h3>Meus times <span class="sub">comprados com FutCoins</span></h3><div class="row wrap">${owned.map((o) => `<button class="btn" data-a="endPick" data-id="${o.id}">${crest(o, 22)} ${esc(o.n)}</button>`).join('')}</div></div>` : ''}`,
-    `<button class="btn" data-a="openStore">🛒 Comprar times</button><span class="grow"></span>${sum.fired || jobless ? '<button class="btn" data-a="endStay">Ficar sem clube</button>' : `<button class="btn primary" data-a="endStay">Continuar ${esc(tA(t, 'no'))}</button>`}`), { size: 'wide', locked: true });
+    <div class="row" style="margin-top:12px"><button class="btn" data-a="endAnyClub">🔎 Escolher qualquer clube</button><span class="muted" style="font-size:13px">Treine o time que quiser na próxima temporada.</span></div>`,
+    `<span class="grow"></span>${sum.fired || jobless ? '<button class="btn" data-a="endStay">Ficar sem clube</button>' : `<button class="btn primary" data-a="endStay">Continuar ${esc(tA(t, 'no'))}</button>`}`), { size: 'wide', locked: true });
 }
+act('endAnyClub', () => {
+  UI.endQ = '';
+  const rows = () => { const q = strip(UI.endQ || ''); const uid = S.pendingEnd && S.pendingEnd.team; return Object.values(S.teams).filter((x) => x && x.id !== uid && validCareerTeam(x.id) && (!q || strip(x.n).includes(q))).sort((p, q2) => (q2.isNat ? nationRating(q2.code) : teamRating(q2.id)) - (p.isNat ? nationRating(p.code) : teamRating(p.id))).slice(0, 60); };
+  openModal(() => modalShell('Escolher clube', `<input class="input" id="end-q" placeholder="Buscar clube…" value="${esc(UI.endQ)}" data-a="endAnyQ" data-live="1" style="width:100%;margin-bottom:10px">
+    <div class="col" style="gap:6px">${rows().map((o) => { const r = o.isNat ? nationRating(o.code) : teamRating(o.id); return `<button class="up-it" data-a="endPick" data-id="${o.id}">${crest(o, 26)}<span class="grow">${esc(o.n)}</span>${starStr(r)}<span class="muted" style="font-size:12px;min-width:64px;text-align:right">Força ${r.toFixed(1)}</span></button>`; }).join('')}</div>`, '<button class="btn" data-a="closeModal">Voltar</button>'), { size: 'wide' });
+});
+act('endAnyQ', (el) => { UI.endQ = el.value; const pos = el.selectionStart; refreshModal(); const inp = $('#end-q'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
 act('endPick', (el) => {
   const id = +el.dataset.id;
   closeSeasonEnd({ team: id });
@@ -11446,8 +11474,20 @@ const G3D = (() => {
   function boardTex() {
     return canvasTex(2048, 64, (g, w, h) => {
       const names = D.SPONSORS, pal = [['#0b1d3d', '#ffffff', '#3aa0ff'], ['#9e0f18', '#ffffff', '#ffd34d'], ['#f2c230', '#111111', '#111111'], ['#0b5e34', '#ffffff', '#7cf29a'], ['#111111', '#ffd34d', '#ffd34d'], ['#ffffff', '#0b1d3d', '#e3262f'], ['#3a1466', '#ffffff', '#ff6bd5'], ['#05070c', '#6ee7ff', '#6ee7ff']];
+      const BL = D.BOARDS && D.BOARDS.length ? D.BOARDS : null;
       const n = 8, cw = w / n;
       for (let i = 0; i < n; i++) {
+        const br = BL ? BL[i % BL.length] : null;
+        if (br) { // a brand of the game: its colours, its mark and its name
+          const x0 = i * cw, ink = cdist(br.c1, br.c2) > 90 ? br.c2 : (lum(br.c1) > 0.55 ? '#111111' : '#ffffff');
+          g.fillStyle = br.c1; g.fillRect(x0, 0, cw, h); const gr2 = g.createLinearGradient(0, 0, 0, h); gr2.addColorStop(0, 'rgba(255,255,255,0.12)'); gr2.addColorStop(1, 'rgba(0,0,0,0.3)'); g.fillStyle = gr2; g.fillRect(x0, 0, cw, h);
+          g.font = '900 38px "Barlow Condensed","Arial Narrow",sans-serif';
+          const tw = Math.min(g.measureText(br.name).width, cw * 0.66), mk = 34, tot = mk + 12 + tw, mx = x0 + cw / 2 - tot / 2 + mk / 2;
+          drawBrandMark(g, Object.assign({}, br.lg, { c1: ink, c2: br.c1 }), mx, h / 2, mk / 2, br.icon);
+          g.fillStyle = ink; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(br.name, mx + mk / 2 + 12, h / 2 + 2, cw * 0.66);
+          g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x0 + cw - 2, 0, 2, h);
+          continue;
+        }
         const c = pal[i % pal.length], x0 = i * cw, gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, c[0]); gr.addColorStop(1, 'rgba(0,0,0,0.35)');
         g.fillStyle = c[0]; g.fillRect(x0, 0, cw, h); g.fillStyle = gr; g.globalAlpha = 0.5; g.fillRect(x0, 0, cw, h); g.globalAlpha = 1;
         const name = names[(i * 3) % names.length]; g.font = '900 38px "Barlow Condensed","Arial Narrow",sans-serif';
@@ -11546,7 +11586,8 @@ const G3D = (() => {
       const n = 46, cw = w / n;
       for (let i = 0; i < n; i++) {
         const x = (i + 0.5) * cw + (rnd() - 0.5) * cw * 0.25;
-        if (rnd() < 0.06) { g.fillStyle = seatC; g.fillRect(x - cw * 0.35, h * 0.3, cw * 0.7, h * 0.32); continue; } // empty seat
+        g.fillStyle = seatC; g.fillRect(x - cw * 0.4, h * 0.34, cw * 0.8, h * 0.3); g.fillRect(x - cw * 0.42, h * 0.56, cw * 0.84, h * 0.07); // the seat behind everyone
+        if (rnd() < (cols.empty || 0.06)) continue; // empty seat
         const r = rnd(), shirt = r < 0.62 ? cols.home : r < 0.72 ? cols.home2 : r < 0.8 ? cols.away : ['#f2f2f2', '#2e2e34', '#d9473b', '#3a6fd8', '#59b36b', '#e0b85a'][(rnd() * 6) | 0];
         const up = rnd() < 0.12 ? -h * 0.12 : 0; // some standing
         g.fillStyle = shirt; g.beginPath(); g.ellipse(x, h * 0.6 + up, cw * 0.38, h * 0.3, 0, Math.PI, 0); g.fill();
@@ -11594,6 +11635,16 @@ const G3D = (() => {
   function nightSky() {
     return canvasTex(16, 512, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#050a1c'); gr.addColorStop(0.5, '#132a5a'); gr.addColorStop(0.8, '#3b5f96'); gr.addColorStop(1, '#7ea3cf'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
   }
+  let stdKey = '';
+  function stadiumStyle() {
+    const id = G_SP.tid && G_SP.tid[0], t = id && typeof S !== 'undefined' && S && S.teams ? S.teams[id] : null;
+    const f = t ? (t.isNat ? 5 : t.fin || 1) : 5;
+    const kind = f >= 4 ? 'arena' : f >= 2 ? 'classic' : 'small';
+    const k = t && typeof KIT_REAL !== 'undefined' && KIT_REAL.get ? KIT_REAL.get(t) : null, c1 = k ? k.home.shirt : t ? t.c1 : '#3a4a6a';
+    // seats in the club's colour, darkened so the people stand out
+    const sh = (hex, f2) => { const [r, g, b] = hexToRgb(hex); return `rgb(${Math.round(r * f2)},${Math.round(g * f2)},${Math.round(b * f2)})`; };
+    return { kind, seat: sh(c1, 0.55), empty: kind === 'arena' ? 0.05 : kind === 'classic' ? 0.14 : 0.3, key: kind + '|' + (id || 0) };
+  }
   function buildStadium() {
     const { PW, PL, EX } = D;
     // ground (pitch + run-off) and the area around it
@@ -11607,42 +11658,109 @@ const G3D = (() => {
     const bm = new T.MeshStandardMaterial({ map: boardT, roughness: 0.4, emissive: 0xffffff, emissiveMap: boardT, emissiveIntensity: 0.55 });
     const board = (x, z, w, d) => { const m = new T.Mesh(new T.BoxGeometry(w, 0.9, d), bm); m.position.set(x, 0.45, z); m.castShadow = true; scene.add(m); };
     board(PW / 2, -4.4, PW + 14, 0.25); board(PW / 2, PL + 4.4, PW + 14, 0.25);
-    board(-4.4, PL / 2, 0.25, PL + 9); board(PW + 4.4, PL / 2, 0.25, PL + 9);
-    // bowl
+    board(PW + 4.4, PL / 2, 0.25, PL + 9);
+    board(-4.4, (PL / 2 - 21 - 4.5) / 2, 0.25, PL / 2 - 21 + 4.5); board(-4.4, PL - (PL / 2 - 21 - 4.5) / 2, 0.25, PL / 2 - 21 + 4.5); // the left side stops at the dugouts
+    // bowl: three kinds of ground, from the home club's size (big modern arena, classic two-tier ground, small local ground)
+    const STY = stadiumStyle(); stdKey = STY.key;
     const path = basePath();
-    crowdT = crowdTexture({ home: '#d9473b', home2: '#ffffff', away: '#3a6fd8' }); crowdKey = '';
+    crowdT = crowdTexture({ home: '#d9473b', home2: '#ffffff', away: '#3a6fd8', seat: STY.seat, empty: STY.empty }); crowdKey = '';
     const crowdMat = new T.MeshStandardMaterial({ map: crowdT, roughness: 0.95, side: T.DoubleSide });
     crowdMats = [crowdMat];
     const concrete = new T.MeshStandardMaterial({ color: 0x4a515c, roughness: 1, side: T.DoubleSide });
-    const lower = terraceProfile(9, 1.1, 20, 0.85, 0.42), upper = terraceProfile(28, 12.2, 16, 0.85, 0.62);
+    const steel = new T.MeshStandardMaterial({ color: 0x8d96a3, roughness: 0.45, metalness: 0.6 });
     const mk = (g, m) => { const o = new T.Mesh(g, m); o.receiveShadow = false; scene.add(o); return o; };
-    mk(sweep(path, lower, 26), crowdMat); mk(sweep(path, upper, 26), crowdMat);
-    // front walls of the tiers, the box level (glass + LED ring), back wall, roof
-    mk(sweep(path, [[9, 0, 0], [9, 1.1, 1]], 10), concrete);
-    const lowEnd = lower[lower.length - 1], upEnd = upper[upper.length - 1];
-    mk(sweep(path, [[lowEnd[0], lowEnd[1], 0], [27.6, lowEnd[1], 1]], 10), concrete);
-    ledT = ledTexture(['ULTRA MANAGER', ...(D.SPONSORS || []).slice(0, 5)]); ledT.repeat.set(1, 1);
-    mk(sweep(path, [[27.6, lowEnd[1], 0], [27.6, lowEnd[1] + 1.1, 1]], 60), new T.MeshBasicMaterial({ map: ledT, side: T.DoubleSide }));
-    const glass = new T.MeshStandardMaterial({ map: canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#0d1522'; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = Math.random() < 0.7 ? 'rgba(255,214,150,0.55)' : 'rgba(120,170,255,0.35)'; g.fillRect(i * 16 + 2, 10, 12, 40); g.fillStyle = '#05070c'; g.fillRect(i * 16, 0, 2, h); } }, { repeat: true }), roughness: 0.2, metalness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.35, side: T.DoubleSide });
-    glass.emissiveMap = glass.map;
-    mk(sweep(path, [[27.6, lowEnd[1] + 1.1, 0], [28, upper[0][1], 1]], 16), glass);
-    mk(sweep(path, [[upEnd[0], upEnd[1], 0], [upEnd[0] + 0.4, upEnd[1] + 4, 1]], 10), concrete);
-    const roofY = upEnd[1] + 4.5;
-    const roofM = new T.MeshStandardMaterial({ color: 0x2b313b, roughness: 0.7, metalness: 0.3, side: T.DoubleSide });
-    mk(sweep(path, [[upEnd[0] + 0.4, roofY, 0], [19, roofY - 2.2, 1]], 10), roofM);
-    mk(sweep(path, [[19, roofY - 2.2, 0], [19, roofY - 3, 1]], 4), new T.MeshBasicMaterial({ color: 0xfff6e0, side: T.DoubleSide })); // light strip
-    // floodlight glows along the roof edge
-    glowSpr = new T.Group(); const gt = glowTex();
-    const sm = new T.SpriteMaterial({ map: gt, color: 0xfff1d0, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 });
-    for (let j = 0; j < path.length - 1; j += 1) { const p = path[j]; if (j % 2) continue; const s = new T.Sprite(sm); s.position.set(p.x + p.nx * 19.2, roofY - 2.8, p.z + p.nz * 19.2); s.scale.setScalar(5); glowSpr.add(s); }
-    scene.add(glowSpr);
-    // video screens behind the goals, hanging under the roof
+    // straight stands (one per side of the pitch), for the grounds that are not a closed bowl
+    const SIDE = { top: [-2, 0, PW + 2, 0, 0, -1], right: [PW, -2, PW, PL + 2, 1, 0], bottom: [PW + 2, PL, -2, PL, 0, 1], left: [0, PL + 2, 0, -2, -1, 0] };
+    const seg = (k, ext = 0) => { const [x0, z0, x1, z1, nx, nz] = SIDE[k], n = 12, out = []; const dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0); for (let i = 0; i <= n; i++) { const t = i / n; out.push({ x: lerp(x0 - dx * ext, x1 + dx * ext, t), z: lerp(z0 - dz * ext, z1 + dz * ext, t), nx, nz }); } return out; };
+    const glowS = new T.SpriteMaterial({ map: glowTex(), color: 0xfff1d0, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 });
+    glowSpr = new T.Group(); scene.add(glowSpr);
+    // a floodlight pylon at a corner: lattice mast, a bank of lamps tilted at the pitch
+    const pylon = (x, z, hgt) => {
+      const g = new T.Group(); g.position.set(x, 0, z); scene.add(g);
+      const mast = new T.Mesh(new T.CylinderGeometry(0.35, 0.9, hgt, 8), steel); mast.position.y = hgt / 2; g.add(mast);
+      for (let y = 4; y < hgt - 2; y += 4) { const r = new T.Mesh(new T.TorusGeometry(lerp(0.85, 0.4, y / hgt), 0.05, 4, 10), steel); r.rotation.x = Math.PI / 2; r.position.y = y; g.add(r); }
+      const head = new T.Group(); head.position.y = hgt; g.add(head); head.lookAt(PW / 2, 0, PL / 2);
+      const frame = new T.Mesh(new T.BoxGeometry(7, 4.2, 0.5), steel); head.add(frame);
+      const lampM = new T.MeshBasicMaterial({ color: 0xfff8e6 });
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) { const l = new T.Mesh(new T.CircleGeometry(0.48, 12), lampM); l.position.set(-2.6 + c * 1.3, -1.3 + r * 1.3, 0.27); head.add(l); }
+      const s = new T.Sprite(glowS); s.scale.setScalar(16); head.add(s); s.position.z = 1;
+    };
+    // a city skyline far away (lit windows at night)
+    const skyline = () => {
+      const winT = canvasTex(64, 128, (g, w, h) => { g.fillStyle = '#121826'; g.fillRect(0, 0, w, h); for (let y = 6; y < h - 4; y += 10) for (let x = 5; x < w - 4; x += 10) { g.fillStyle = Math.random() < 0.35 ? 'rgba(255,214,150,0.85)' : 'rgba(40,55,80,0.9)'; g.fillRect(x, y, 5, 6); } }, { repeat: true });
+      const bm2 = new T.MeshStandardMaterial({ map: winT, emissive: 0xffffff, emissiveMap: winT, emissiveIntensity: 0.6, roughness: 0.9 });
+      let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 46; i++) {
+        const a = (i / 46) * TAU + rnd() * 0.08, d = 150 + rnd() * 70, w = 8 + rnd() * 18, hh = 10 + rnd() * (rnd() < 0.2 ? 55 : 25);
+        const m = new T.Mesh(new T.BoxGeometry(w, hh, w * (0.6 + rnd() * 0.6)), bm2.clone()); m.material.map = winT.clone(); m.material.map.needsUpdate = true; m.material.map.repeat.set(w / 10, hh / 14); m.material.emissiveMap = m.material.map;
+        m.position.set(PW / 2 + Math.cos(a) * d, hh / 2, PL / 2 + Math.sin(a) * d); m.lookAt(PW / 2, hh / 2, PL / 2); scene.add(m);
+      }
+      // trees ringing the small grounds
+      const treeM = new T.MeshStandardMaterial({ color: 0x173a1e, roughness: 1, fog: true }), trunkM = new T.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 1 });
+      for (let i = 0; i < 90; i++) { const a = rnd() * TAU, d = 1 + rnd() * 0.35, x = PW / 2 + Math.cos(a) * 78 * d, z = PL / 2 + Math.sin(a) * 100 * d, s2 = 2.5 + rnd() * 3; const c = new T.Mesh(new T.ConeGeometry(s2, s2 * 2.6, 7), treeM); c.position.set(x, s2 * 1.3 + 1.6, z); scene.add(c); const tr = new T.Mesh(new T.CylinderGeometry(0.25, 0.35, 1.8, 5), trunkM); tr.position.set(x, 0.9, z); scene.add(tr); }
+    };
+    let roofY = 30;
+    if (STY.kind === 'arena') {
+      const lower = terraceProfile(9, 1.1, 20, 0.85, 0.42), upper = terraceProfile(28, 12.2, 16, 0.85, 0.62);
+      mk(sweep(path, lower, 26), crowdMat); mk(sweep(path, upper, 26), crowdMat);
+      mk(sweep(path, [[9, 0, 0], [9, 1.1, 1]], 10), concrete);
+      const lowEnd = lower[lower.length - 1], upEnd = upper[upper.length - 1];
+      mk(sweep(path, [[lowEnd[0], lowEnd[1], 0], [27.6, lowEnd[1], 1]], 10), concrete);
+      ledT = ledTexture(['ULTRA MANAGER', ...(D.SPONSORS || []).slice(0, 5)]); ledT.repeat.set(1, 1);
+      mk(sweep(path, [[27.6, lowEnd[1], 0], [27.6, lowEnd[1] + 1.1, 1]], 60), new T.MeshBasicMaterial({ map: ledT, side: T.DoubleSide }));
+      const glass = new T.MeshStandardMaterial({ map: canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#0d1522'; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = Math.random() < 0.7 ? 'rgba(255,214,150,0.55)' : 'rgba(120,170,255,0.35)'; g.fillRect(i * 16 + 2, 10, 12, 40); g.fillStyle = '#05070c'; g.fillRect(i * 16, 0, 2, h); } }, { repeat: true }), roughness: 0.2, metalness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.35, side: T.DoubleSide });
+      glass.emissiveMap = glass.map;
+      mk(sweep(path, [[27.6, lowEnd[1] + 1.1, 0], [28, upper[0][1], 1]], 16), glass);
+      mk(sweep(path, [[upEnd[0], upEnd[1], 0], [upEnd[0] + 0.4, upEnd[1] + 4, 1]], 10), concrete);
+      roofY = upEnd[1] + 4.5;
+      const roofM = new T.MeshStandardMaterial({ color: 0x2b313b, roughness: 0.7, metalness: 0.3, side: T.DoubleSide });
+      mk(sweep(path, [[upEnd[0] + 0.4, roofY, 0], [19, roofY - 2.2, 1]], 10), roofM);
+      // translucent leading edge and the roof's steel ribs
+      mk(sweep(path, [[19, roofY - 2.2, 0], [15.5, roofY - 2.9, 1]], 10), new T.MeshStandardMaterial({ color: 0xcfe0f0, transparent: true, opacity: 0.35, roughness: 0.2, metalness: 0.1, side: T.DoubleSide, depthWrite: false }));
+      mk(sweep(path, [[19, roofY - 2.2, 0], [19, roofY - 3, 1]], 4), new T.MeshBasicMaterial({ color: 0xfff6e0, side: T.DoubleSide })); // light strip
+      for (let j = 0; j < path.length - 1; j += 2) { const p = path[j], x0 = p.x + p.nx * (upEnd[0] + 0.4), z0 = p.z + p.nz * (upEnd[0] + 0.4), x1 = p.x + p.nx * 19, z1 = p.z + p.nz * 19; const L = Math.hypot(x1 - x0, z1 - z0); const rib = new T.Mesh(new T.BoxGeometry(0.35, 0.8, L), steel); rib.position.set((x0 + x1) / 2, roofY - 1.5, (z0 + z1) / 2); rib.lookAt(x1, roofY - 2.6, z1); scene.add(rib); }
+      for (let j = 0; j < path.length - 1; j += 1) { const p = path[j]; if (j % 2) continue; const s = new T.Sprite(glowS); s.position.set(p.x + p.nx * 19.2, roofY - 2.8, p.z + p.nz * 19.2); s.scale.setScalar(5); glowSpr.add(s); }
+    } else {
+      const big = STY.kind === 'classic';
+      const lowRows = big ? 20 : 12, endRows = big ? 16 : 7;
+      for (const k of ['left', 'right', 'top', 'bottom']) {
+        const long = k === 'left' || k === 'right', rows = long ? lowRows : endRows, sp = seg(k, long ? 1 : -4);
+        const prof = terraceProfile(9, 1.1, rows, 0.85, long ? 0.42 : 0.4);
+        mk(sweep(sp, prof, 26), crowdMat);
+        mk(sweep(sp, [[9, 0, 0], [9, 1.1, 1]], 10), concrete);
+        const end = prof[prof.length - 1];
+        mk(sweep(sp, [[end[0], end[1], 0], [end[0] + 0.3, end[1] + 2.2, 1]], 10), concrete); // back wall
+        mk(sweep(sp, [[end[0] + 0.3, 0, 0], [end[0] + 0.3, end[1], 1]], 10), concrete); // the stand's rear face
+        if (big && long) { // upper tier and a cantilever roof over the long sides
+          const up = terraceProfile(end[0] + 1.2, end[1] + 2.2, 12, 0.85, 0.6), ue = up[up.length - 1];
+          mk(sweep(sp, up, 26), crowdMat);
+          mk(sweep(sp, [[end[0] + 1.2, end[1] + 0.2, 0], [end[0] + 1.2, end[1] + 2.2, 1]], 10), concrete);
+          mk(sweep(sp, [[ue[0], ue[1], 0], [ue[0] + 0.3, ue[1] + 3.5, 1]], 10), concrete);
+          roofY = ue[1] + 4;
+          mk(sweep(sp, [[ue[0] + 0.3, roofY, 0], [12, roofY - 2.4, 1]], 10), new T.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.9, metalness: 0.1, side: T.DoubleSide }));
+          for (let j = 0; j < sp.length; j += 2) { const p = sp[j]; const c = new T.Mesh(new T.CylinderGeometry(0.22, 0.22, roofY, 6), steel); c.position.set(p.x + p.nx * (ue[0] + 0.1), roofY / 2, p.z + p.nz * (ue[0] + 0.1)); scene.add(c); }
+          for (let j = 1; j < sp.length; j += 2) { const p = sp[j], s = new T.Sprite(glowS); s.position.set(p.x + p.nx * 12.4, roofY - 2.6, p.z + p.nz * 12.4); s.scale.setScalar(4); glowSpr.add(s); }
+        } else if (k === 'left') { // the small ground's covered main stand
+          const ry = end[1] + 3.2;
+          mk(sweep(sp, [[end[0] + 0.3, ry, 0], [8, ry - 1.2, 1]], 10), new T.MeshStandardMaterial({ color: 0x30363f, roughness: 0.9, metalness: 0.1, side: T.DoubleSide }));
+          for (let j = 0; j < sp.length; j += 3) { const p = sp[j]; const c = new T.Mesh(new T.CylinderGeometry(0.12, 0.12, ry, 6), steel); c.position.set(p.x + p.nx * 8.3, ry / 2, p.z + p.nz * 8.3); scene.add(c); }
+        }
+      }
+      const ph = big ? 42 : 30, off = big ? 13 : 9;
+      for (const [x, z] of [[-off, -off], [PW + off, -off], [-off, PL + off], [PW + off, PL + off]]) pylon(x, z, ph);
+      skyline();
+      roofY = big ? roofY : 18;
+    }
+    // video screens behind the goals (under the roof in the arenas, on legs in the other grounds)
     screens = [];
     for (const top of [true, false]) {
+      if (STY.kind === 'small' && !top) continue;
       const sc = screenTexture(); drawScreen(sc, null);
       const m = new T.Mesh(new T.PlaneGeometry(16, 7), new T.MeshBasicMaterial({ map: sc.t }));
-      m.position.set(PW / 2, roofY - 7, top ? -27 : PL + 27); m.rotation.y = top ? 0 : Math.PI; scene.add(m);
+      const zz = STY.kind === 'arena' ? (top ? -27 : PL + 27) : (top ? -20 : PL + 20), yy = STY.kind === 'arena' ? roofY - 7 : 12;
+      m.position.set(PW / 2, yy, zz); m.rotation.y = top ? 0 : Math.PI; scene.add(m);
       const fr = new T.Mesh(new T.BoxGeometry(16.8, 7.8, 0.5), concrete); fr.position.copy(m.position); fr.position.z += top ? -0.3 : 0.3; scene.add(fr);
+      if (STY.kind !== 'arena') for (const sx of [-6, 6]) { const lg = new T.Mesh(new T.CylinderGeometry(0.3, 0.3, yy - 3.5, 6), steel); lg.position.set(PW / 2 + sx, (yy - 3.5) / 2, fr.position.z + (top ? -0.4 : 0.4)); scene.add(lg); }
       screens.push(sc);
     }
     // goals
@@ -11655,12 +11773,22 @@ const G3D = (() => {
       const p = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, 1.5, 6), poleM); p.position.set(x, 0.75, z); p.castShadow = true; scene.add(p);
       const f = new T.Mesh(new T.PlaneGeometry(0.35, 0.25, 4, 1), flagM); f.geometry.translate(0.175, 0, 0); f.position.set(x, 1.37, z); scene.add(f); flags.push(f);
     }
-    // benches on the left touchline: shell, seats in two colours
-    const shellM = new T.MeshStandardMaterial({ color: 0xa8c6ff, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0.2, side: T.DoubleSide });
-    for (const [z, col] of [[PL / 2 - 12, 0xc8102e], [PL / 2 + 5, 0x1f3b8a]]) {
-      const shell = new T.Mesh(new T.CylinderGeometry(1.6, 1.6, 7, 16, 1, true, Math.PI, Math.PI), shellM); shell.rotation.x = Math.PI / 2; shell.rotation.y = Math.PI / 2; shell.position.set(-3.2, 0.2, z + 3.5); scene.add(shell);
-      const seatM = new T.MeshStandardMaterial({ color: col, roughness: 0.6 });
-      for (let i = 0; i < 7; i++) { const s = new T.Mesh(new T.BoxGeometry(0.5, 0.5, 0.45), seatM); s.position.set(-3.7, 0.45, z + 0.6 + i * 0.85); scene.add(s); }
+    // the two dugouts on the left touchline (same place as in 2D): a curved glass shell, a bench row, seats in each club's colour
+    const shellM = new T.MeshStandardMaterial({ color: 0xa8c6ff, transparent: true, opacity: 0.3, roughness: 0.1, metalness: 0.2, side: T.DoubleSide, depthWrite: false });
+    const frameM = new T.MeshStandardMaterial({ color: 0x20262e, roughness: 0.6, metalness: 0.4 });
+    const tc = (k) => { try { const id = G_SP.tid && G_SP.tid[k], t = id && S.teams[id], kk = t && KIT_REAL.get ? KIT_REAL.get(t) : null; return kk ? kk.home.shirt : t ? t.c1 : (k ? '#1f3b8a' : '#c8102e'); } catch (e2) { return k ? '#1f3b8a' : '#c8102e'; } };
+    for (const team of [0, 1]) {
+      const y0 = PL / 2 + (team === 0 ? 11 : -11);
+      const shell = new T.Mesh(new T.CylinderGeometry(1.7, 1.7, 18.6, 18, 1, true, Math.PI, Math.PI), shellM); shell.rotation.x = Math.PI / 2; shell.rotation.y = Math.PI / 2; shell.position.set(-5.0, 0.15, y0); scene.add(shell);
+      const back = new T.Mesh(new T.BoxGeometry(0.12, 1.6, 18.6), frameM); back.position.set(-6.6, 0.8, y0); scene.add(back);
+      const floor = new T.Mesh(new T.BoxGeometry(2.6, 0.08, 18.6), frameM); floor.position.set(-5.3, 0.04, y0); scene.add(floor);
+      const seatM = new T.MeshStandardMaterial({ color: tc(team === 0 ? 0 : 1), roughness: 0.55 }); seatM.color.convertSRGBToLinear();
+      for (let k = -5; k <= 5; k++) {
+        const y = y0 + k * 1.55;
+        const s = new T.Mesh(new T.BoxGeometry(0.55, 0.1, 0.62), seatM); s.position.set(-4.85, 0.46, y); scene.add(s);
+        const bk = new T.Mesh(new T.BoxGeometry(0.1, 0.62, 0.62), seatM); bk.position.set(-5.15, 0.8, y); bk.rotation.z = 0.12; scene.add(bk);
+        const leg = new T.Mesh(new T.BoxGeometry(0.06, 0.42, 0.06), frameM); leg.position.set(-4.85, 0.21, y); scene.add(leg);
+      }
     }
   }
   // crowd colours follow the teams on the pitch (home fans fill most of the bowl)
@@ -11697,7 +11825,8 @@ const G3D = (() => {
     if (!home) return;
     const key = home.shirt + (away ? away.shirt : '');
     if (key === crowdKey) return; crowdKey = key;
-    const t = crowdTexture({ home: home.shirt, home2: home.trim || '#ffffff', away: away ? away.shirt : '#888888', seat: '#2c3a58' });
+    const sty = stadiumStyle();
+    const t = crowdTexture({ home: home.shirt, home2: home.trim || '#ffffff', away: away ? away.shirt : '#888888', seat: sty.seat, empty: sty.empty });
     for (const m of crowdMats) { m.map = t; m.needsUpdate = true; }
     if (crowdT) crowdT.dispose(); crowdT = t;
   }
@@ -12295,6 +12424,13 @@ const G3D = (() => {
       }
     };
     stand();
+    // sitting on the bench: thighs level, shins down, forearms on the thighs (some lean in with the elbows on the knees)
+    if (e.sit) {
+      const lean = (hashK(e.key || '') % 3) === 0, br = Math.sin(time * 1.7 + r.ph * 3) * 0.02;
+      r.body.position.y = 0.5; r.body.rotation.x = lean ? 0.38 : -0.08 + br; r.body.rotation.y = 0; r.body.rotation.z = 0; r.chest.rotation.y = 0;
+      for (const [l, sx] of [[L, 1], [Rr, -1]]) { l.hip.rotation.set(-1.52, 0, sx * 0.1); l.knee.rotation.set(1.5, 0, 0); l.foot.rotation.set(0.05, 0, 0); }
+      for (const [m, sx] of [[aL, -1], [aR, 1]]) { m.sh.rotation.set(lean ? -1.05 : -0.5, 0, sx * 0.14); m.el.rotation.set(lean ? -1.35 : -1.0, 0, 0); }
+    }
     // kick: power and loft come from the real ball; passes are a short inside-foot push, shots a full swing with follow-through
     if (e.kick > 0 && !(r.kPrev > 0)) { r.kT0 = time; r.kP = clamp((e.kickPow || 14) / 26, 0.15, 1); r.kLoft = (e.kickVz || 0) > 3.5; r.kFoot = e.kickFoot || 1; }
     r.kPrev = e.kick;
@@ -12402,6 +12538,9 @@ const G3D = (() => {
     else if (e.arms === 'cheer') { const w2 = Math.sin(time * 9) * 0.25; aL.sh.rotation.set(-2.7 + w2, 0, -0.55); aR.sh.rotation.set(-2.7 - w2, 0, 0.55); aL.el.rotation.x = -0.4; aR.el.rotation.x = -0.4; }
     else if (e.arms === 'card') { aR.sh.rotation.set(-2.9, 0, 0.15 + Math.sin(time * 14) * 0.06); aR.el.rotation.x = -0.1; aL.sh.rotation.x = 0.1; }
     else if (e.arms === 'flag') { aR.sh.rotation.set(-lerp(0.2, 2.6, e.flag || 0), 0, 0.25); aR.el.rotation.x = -0.2; }
+    else if (e.arms === 'head') { aL.sh.rotation.set(-2.5, 0, -0.75); aR.sh.rotation.set(-2.5, 0, 0.75); aL.el.rotation.x = -2.1; aR.el.rotation.x = -2.1; r.head.rotation.x = 0.25; }
+    else if (e.arms === 'point') { aR.sh.rotation.set(-1.45, 0, 0.25 + Math.sin(time * 3) * 0.1); aR.el.rotation.x = -0.1; aL.sh.rotation.set(-0.2, 0, -0.15); }
+    else if (e.arms === 'stretch') { const u = Math.sin(time * 2.2 + r.ph); aL.sh.rotation.set(-2.9, 0, -0.2 - 0.3 * u); aR.sh.rotation.set(-2.9, 0, 0.2 - 0.3 * u); aL.el.rotation.x = -0.3; aR.el.rotation.x = -0.3; r.body.rotation.z = u * 0.22; }
     else if (e.arms === 'whistle') { aR.sh.rotation.set(-1.3, 0, 0.3); aR.el.rotation.x = -1.7; }
     // referee card / flag accessories
     if (e.card || e.arms === 'flag') {
@@ -12616,6 +12755,7 @@ const G3D = (() => {
   function shoot(dims, ents, b, pc, w = 960, h = 600) {
     if (R && !photoHost) return null; // a match is being played in 3D: not now
     clearTimeout(photoIdle);
+    if (R && photoHost && stadiumStyle().key !== stdKey) shootDone(); // another home ground
     if (!R) {
       photoHost = document.createElement('div');
       Object.assign(photoHost.style, { position: 'fixed', left: '-20000px', top: '0', width: w + 'px', height: h + 'px', pointerEvents: 'none', overflow: 'hidden' });
@@ -13203,6 +13343,7 @@ const Game2D = (() => {
       if (G.orgs.length) G.orgSay = mine ? (mine.mood < 32 ? `A ${mine.name} chegou ao estádio de cara fechada: hoje vão cobrar o time.` : `A ${mine.name} lota a arquibancada e canta sem parar.`) : `A ${G.orgs[0].name} marca presença na arquibancada.`;
     }
     G.spTag = [sponsTag(st.sides[0].id), sponsTag(st.sides[1].id)];
+    G.boards = boardBrands(G.m.h, G.m.a);
     G.spBr = [0, 1].map((k) => sponsBrandOf(st.sides[k].id));
     G.spLogo = [0, 1].map((k) => { const b = sponsBrandOf(st.sides[k].id); return b < 0 ? null : (typeof lgWithImg === 'function' ? lgWithImg('sp', b, SP_BRANDS[b][4]) : SP_BRANDS[b][4]); });
     G.spSup = [0, 1].map((k) => supplierOf(st.sides[k].id));
@@ -13889,7 +14030,39 @@ const Game2D = (() => {
     G.lines = [Object.assign(official('Bandeirinha', -1.3, PL * 0.28, ASS, 2), { lo: 2, hi: PL / 2 + 8, flag: 0, flagC: true }), Object.assign(official('Bandeirinha', PW + 1.3, PL * 0.72, ASS, 3), { lo: PL / 2 - 8, hi: PL - 2, flag: 0, flagC: true })];
     G.coaches = [0, 1].map((team) => Object.assign(mk(TECH_X, PL / 2 + (team === 0 ? 11 : -11)), { team, y0: PL / 2 + (team === 0 ? 11 : -11), mode: 'walk', mt: 0 }));
     G.oppLook = { skin: 1 + (hashStr(String(G.st.sides[1].id)) % 3), hair: hashStr('c' + G.st.sides[1].id) % 4, hs: hashStr('h' + G.st.sides[1].id) % 3, suit: ['#2b2f3a', '#3a3a3a', '#1f3b4d', '#4a2c2c'][hashStr('s' + G.st.sides[1].id) % 4], tie: '#d9d9d9' };
+    // the user's coach is always on the touchline: his own look if he made one, otherwise one from his name
+    const cn = (S.coach && S.coach.name) || 'Técnico';
+    G.myLook = S.coach && S.coach.look ? S.coach.look : { skin: 1 + (hashStr(cn) % 3), hair: hashStr('h' + cn) % 4, hs: hashStr('s' + cn) % 3, suit: ['#1d2533', '#2b2f3a', '#1f3b4d'][hashStr('t' + cn) % 3], tie: '#c0392b' };
+    G.coaches.forEach((c, i) => {
+      const lk = c.team === 1 ? G.oppLook : G.myLook;
+      const sp = official('Técnico', c.x, c.y, { shirt: lk.suit || '#22304a', trim: lk.tie || '#d9d9d9', shorts: lk.suit || '#22304a', socks: '#16181c' }, 20 + i);
+      Object.assign(sp, { skin: SKINS[lk.skin] || SKINS[1], hair: HAIRS[(lk.hair || 0) % HAIRS.length], hs: lk.hs || 0, beard: false, dx: 1, dy: 0 });
+      c.sp = sp;
+    });
+    G.warm = []; G.bibs = null; // the warm-up starts once the kits are known (initWarm)
   }
+  function initWarm() {
+    if (G.bibs || !G.kits) return;
+    // two substitutes per team warming up near the corner, in training bibs
+    G.bibs = bibColors();
+    G.warm = [];
+    for (const team of [0, 1]) {
+      const k = sideOf(team), side = G.st.sides[k];
+      const ids = side.bench.filter((q) => !side.on.includes(q) && !(side.out || []).includes(q)).filter((q) => S.players[q] && S.players[q].p !== 'GK').slice(0, window.UM_3D_LITE ? 1 : 2);
+      ids.forEach((pid, j) => {
+        const sp = makeSprite(S.players[pid], 2, 2, 'CM', 0.5, 0.5, 0);
+        const kit = G.kits[k];
+        const y0 = team === 0 ? PL - 6 - j * 5 : 6 + j * 5;
+        Object.assign(sp, { x: -2.3 - j * 0.6, y: y0, kitOv: { shirt: G.bibs[team], trim: shadeHex(G.bibs[team], -0.25), shorts: kit.shorts, socks: kit.socks, pat: 0 }, num: '', staff: true, wteam: team, pid, wy0: y0, wdir: 1, wT: Math.random() * 3, wMode: 'jog', ph: j * 2 });
+        G.warm.push(sp);
+      });
+    }
+  }
+  function bibColors() {
+    const opts = ['#d4ff2a', '#ff8a1f', '#ff3fa4', '#2af0ff', '#ffe11a'], used = [];
+    return [0, 1].map((team) => { const kt = G.kits[sideOf(team)]; const c = opts.find((o) => !used.includes(o) && cdist(o, kt.shirt) > 120 && cdist(o, kt.shorts) > 60) || opts[team]; used.push(c); return c; });
+  }
+  function shadeHex(hex, f) { const [r, g, b] = hexToRgb(hex); const k = (c) => Math.round(clamp(f >= 0 ? c + (255 - c) * f : c * (1 + f), 0, 255)).toString(16).padStart(2, '0'); return '#' + k(r) + k(g) + k(b); }
   function approach(o, tx, ty, sp, dt) {
     const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy);
     const want = Math.min(sp, d * 2.2);
@@ -13904,6 +14077,7 @@ const Game2D = (() => {
   }
   function stepStaff(dt) {
     if (!G.ref) return;
+    if (!G.bibs) initWarm();
     const b = G.ball, play = G.state === 'play' || G.state === 'penalty';
     // referee: keeps a diagonal, a few metres from the play and never on top of the ball
     const r = G.ref;
@@ -13945,6 +14119,18 @@ const Game2D = (() => {
       } else if (c.mt <= 0 && Math.random() < dt * 0.25) { c.mt = 3 + Math.random() * 3; c.mode = 'point'; }
       if (c.mt > 0 && c.mode === 'walk') c.mode = c.mt > 0 && c.mt < 5 && c.mt > 2.9 ? 'point' : 'walk';
       approach(c, nx, clamp(ty, 6, PL - 6), sp, dt);
+      if (c.sp) { const q = c.sp, v = Math.hypot(c.vx, c.vy); Object.assign(q, { x: c.x, y: c.y, vx: c.vx, vy: c.vy }); if (v > 0.4) { q.dx = c.vx / v; q.dy = c.vy / v; } else { q.dx = 1; q.dy = 0; } q.anim += v * dt * 1.9; }
+    }
+    // the substitutes warming up: jog up and down, stop to stretch, jump when their team scores
+    for (const w of G.warm || []) {
+      w.wT -= dt;
+      const scoreMine = G.state === 'goal' && G.celebr && G.celebr.scorer.team === w.wteam;
+      if (w.wT <= 0) { w.wMode = w.wMode === 'jog' ? (Math.random() < 0.5 ? 'stretch' : 'skip') : 'jog'; w.wT = w.wMode === 'jog' ? 4 + Math.random() * 4 : 2.5 + Math.random() * 2; if (w.wMode === 'jog') w.wdir = -w.wdir; }
+      let ty = w.y, spd = 0;
+      if (scoreMine) { spd = 0; }
+      else if (w.wMode === 'jog' || w.wMode === 'skip') { ty = w.wy0 + w.wdir * 7; spd = w.wMode === 'skip' ? 2.2 : 3.1; if (Math.abs(w.y - ty) < 0.4) { w.wdir = -w.wdir; } }
+      if (spd) approach(w, w.x, clamp(ty, 2, PL - 2), spd, dt); else { w.vx *= 0.8; w.vy *= 0.8; w.dx = 1; w.dy = 0; }
+      w.jmp = scoreMine ? (w.jmp > 0 ? w.jmp - dt : 0.8) : w.wMode === 'skip' ? (w.jmp > 0 ? w.jmp - dt * 1.6 : 0.8) : 0;
     }
   }
   function skinFor(p) {
@@ -14014,7 +14200,8 @@ const Game2D = (() => {
     ctx.fillStyle = kit.socks || '#eee'; ctx.fillRect(X - s * 0.24, Y - s * 0.4, s * 0.17, s * 0.4); ctx.fillRect(X + s * 0.07, Y - s * 0.4, s * 0.17, s * 0.4);
     ctx.fillStyle = kit.shorts || '#222'; ctx.fillRect(X - s * 0.3, Y - s * 0.75, s * 0.6, s * 0.38);
     // jacket for the ones who warm up on the bench (the ones taken off keep their shirt)
-    ctx.fillStyle = q.off ? kit.shirt : (kit.trim && q.i % 2 ? kit.trim : '#2a3342'); rr(X - s * 0.34, Y - s * 1.55, s * 0.68, s * 0.85, s * 0.1); ctx.fill();
+    ctx.fillStyle = q.off ? kit.shirt : kit.shirt; rr(X - s * 0.34, Y - s * 1.55, s * 0.68, s * 0.85, s * 0.1); ctx.fill();
+    if (!q.off && G.bibs) { ctx.fillStyle = G.bibs[q.side === sideOf(0) ? 0 : 1]; rr(X - s * 0.3, Y - s * 1.5, s * 0.6, s * 0.72, s * 0.08); ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,0.18)'; for (let k2 = 0; k2 < 3; k2++) ctx.fillRect(X - s * 0.28, Y - s * (1.36 - k2 * 0.2), s * 0.56, s * 0.03); } // training bib over the shirt
     if (q.off) { ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(X - s * 0.34, Y - s * 1.55, s * 0.68, s * 0.12); } // towel on the shoulders
     ctx.fillStyle = lk.skin; ctx.beginPath(); ctx.arc(X, Y - s * 1.9, s * 0.38, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = lk.hair; ctx.beginPath(); ctx.arc(X, Y - s * 1.96, s * 0.39, Math.PI * 1.02, Math.PI * 1.98); ctx.fill();
@@ -16342,7 +16529,7 @@ const Game2D = (() => {
     cv = root.querySelector('canvas.g2-main');
     ctx = cv.getContext('2d');
     D3 = false;
-    if (G3D.enabled()) { try { D3 = G3D.init(cv, { PW, PL, EX, BOX_W, BOX_D, GOAL_W, GOAL_H, SPONSORS }); } catch (e) { console.error('3D', e); D3 = false; } }
+    if (G3D.enabled()) { try { D3 = G3D.init(cv, { PW, PL, EX, BOX_W, BOX_D, GOAL_W, GOAL_H, SPONSORS, BOARDS: G.boards }); } catch (e) { console.error('3D', e); D3 = false; } }
     radar = root.querySelector('canvas.g2-radar');
     rctx = radar.getContext('2d');
     Object.assign(hud, {
@@ -16837,7 +17024,8 @@ const Game2D = (() => {
     for (const gy of [0, PL]) { const gr = g.createRadialGradient(PW / 2, gy, 0.5, PW / 2, gy, 7); gr.addColorStop(0, 'rgba(120,90,50,0.28)'); gr.addColorStop(1, 'rgba(120,90,50,0)'); g.fillStyle = gr; g.fillRect(PW / 2 - 8, gy - 8, 16, 16); }
     // advertising boards (fictional sponsors)
     const board = (x, y, w, h, vertical, idx) => {
-      const cols = [['#0b1d3d', '#ffffff', '#3aa0ff'], ['#9e0f18', '#ffffff', '#ffd34d'], ['#f2c230', '#111111', '#111111'], ['#0b5e34', '#ffffff', '#7cf29a'], ['#111111', '#ffd34d', '#ffd34d'], ['#ffffff', '#0b1d3d', '#e3262f'], ['#3a1466', '#ffffff', '#ff6bd5']][idx % 7];
+      const BR = G.boards && G.boards.length ? G.boards[idx % G.boards.length] : null;
+      const cols = BR ? [BR.c1, cdist(BR.c1, BR.c2) > 90 ? BR.c2 : (lum(BR.c1) > 0.55 ? '#111111' : '#ffffff'), BR.c2] : [['#0b1d3d', '#ffffff', '#3aa0ff'], ['#9e0f18', '#ffffff', '#ffd34d'], ['#f2c230', '#111111', '#111111'], ['#0b5e34', '#ffffff', '#7cf29a'], ['#111111', '#ffd34d', '#ffd34d'], ['#ffffff', '#0b1d3d', '#e3262f'], ['#3a1466', '#ffffff', '#ff6bd5']][idx % 7];
       const gr = vertical ? g.createLinearGradient(x, 0, x + w, 0) : g.createLinearGradient(0, y, 0, y + h);
       gr.addColorStop(0, shade(cols[0], 0.12)); gr.addColorStop(1, shade(cols[0], -0.15));
       g.fillStyle = gr; g.fillRect(x, y, w, h);
@@ -16845,11 +17033,12 @@ const Game2D = (() => {
       g.save();
       g.setTransform(1, 0, 0, 1, (x + w / 2 + EX) * TS, (y + h / 2 + EX) * TS);
       if (vertical) g.rotate(-Math.PI / 2);
-      const L = (vertical ? h : w) * TS, Hh = (vertical ? w : h) * TS, name = SPONSORS[idx % SPONSORS.length];
+      const L = (vertical ? h : w) * TS, Hh = (vertical ? w : h) * TS, name = BR ? BR.name : SPONSORS[idx % SPONSORS.length];
       g.font = `900 ${Math.round(Hh * 0.62)}px "Barlow Condensed", "Arial Narrow", sans-serif`;
       const tw = Math.min(g.measureText(name).width, L * 0.7), mk = Hh * 0.62, tot = mk + Hh * 0.3 + tw;
       g.fillStyle = cols[2]; const mx = -tot / 2 + mk / 2;
-      switch (idx % 4) { case 0: g.beginPath(); g.arc(mx, 0, mk / 2, 0, Math.PI * 2); g.fill(); break; case 1: g.beginPath(); g.moveTo(mx - mk / 2, mk / 2); g.lineTo(mx, -mk / 2); g.lineTo(mx + mk / 2, mk / 2); g.closePath(); g.fill(); break; case 2: g.fillRect(mx - mk / 2, -mk / 2, mk, mk); break; default: g.beginPath(); g.moveTo(mx, -mk / 2); g.lineTo(mx + mk / 2, 0); g.lineTo(mx, mk / 2); g.lineTo(mx - mk / 2, 0); g.closePath(); g.fill(); }
+      if (BR) { const lg2 = Object.assign({}, BR.lg, { c1: cols[1], c2: cols[0] }); drawBrandMark(g, lg2, mx, 0, mk / 2, BR.icon); }
+      else switch (idx % 4) { case 0: g.beginPath(); g.arc(mx, 0, mk / 2, 0, Math.PI * 2); g.fill(); break; case 1: g.beginPath(); g.moveTo(mx - mk / 2, mk / 2); g.lineTo(mx, -mk / 2); g.lineTo(mx + mk / 2, mk / 2); g.closePath(); g.fill(); break; case 2: g.fillRect(mx - mk / 2, -mk / 2, mk, mk); break; default: g.beginPath(); g.moveTo(mx, -mk / 2); g.lineTo(mx + mk / 2, 0); g.lineTo(mx, mk / 2); g.lineTo(mx - mk / 2, 0); g.closePath(); g.fill(); }
       g.fillStyle = cols[1]; g.textAlign = 'left'; g.textBaseline = 'middle';
       g.fillText(name, -tot / 2 + mk + Hh * 0.3, Hh * 0.03, L * 0.7);
       g.restore();
@@ -17034,10 +17223,26 @@ const Game2D = (() => {
       for (const l of G.lines) out.push(g3dBody(l, { arms: 'flag', flag: l.flag || 0 }));
       if (!G.solo && !G.tr) {
         for (const c of G.coaches) {
-          if (!(c.team === 1 || (S.coach && S.coach.look))) continue;
-          const lk = c.team === 1 ? G.oppLook : S.coach.look; if (!lk) continue;
-          const suit = lk.suit || '#22304a', celeb = c.mode === 'celeb';
-          out.push({ key: 'c' + c.team, x: c.x, y: c.y, dx: c.team === 0 ? 1 : 1, dy: 0, vx: c.vx || 0, vy: c.vy || 0, kit: { shirt: suit, trim: lk.tie || '#d9d9d9', shorts: suit, socks: suit }, longPants: true, skin: lk.skin != null ? SKINS[lk.skin] || SKINS[1] : SKINS[1], hair: HAIRS[lk.hair % HAIRS.length], hs: lk.hs || 0, num: '', gk: false, lookX: G.ball.x, lookY: G.ball.y, slide: -1, fall: 0, kick: 0, jump: celeb ? Math.abs(Math.sin(G.time * 9)) * 0.25 : 0, arms: celeb ? 'cheer' : null });
+          const q = c.sp; if (!q) continue;
+          const mine = G.celebr && G.celebr.scorer && G.celebr.scorer.team === c.team;
+          const arms = c.mode === 'celeb' ? 'cheer' : c.mode === 'sad' ? 'head' : c.mode === 'point' ? 'point' : null;
+          out.push(g3dBody(q, { key: 'c' + c.team, longPants: true, num: '', name: '', arms, jump: c.mode === 'celeb' ? Math.abs(Math.sin(G.time * 8)) * 0.25 : 0, lookX: G.ball.x, lookY: G.ball.y }));
+        }
+        for (const w of G.warm || []) {
+          const cheer = G.state === 'goal' && G.celebr && G.celebr.scorer.team === w.wteam;
+          out.push(g3dBody(w, { key: 'w' + w.pid, num: '', name: '', arms: cheer ? 'cheer' : w.wMode === 'stretch' && Math.hypot(w.vx, w.vy) < 0.5 ? 'stretch' : null, jump: w.jmp > 0 ? Math.sin(Math.PI * clamp(1 - w.jmp / 0.8, 0, 1)) * (cheer ? 0.5 : 0.22) : 0 }));
+        }
+        // the substitutes on the bench, seated in their bibs (the ones taken off keep the shirt); they stand up for a goal
+        if (!G.seat3d) G.seat3d = new Map();
+        const per = {}, lim = window.UM_3D_LITE ? 3 : 5;
+        for (const q of benchSeats()) {
+          const tm = q.side === sideOf(0) ? 0 : 1; per[tm] = (per[tm] || 0) + 1; if (per[tm] > lim) continue;
+          let sp = G.seat3d.get(q.p.id);
+          if (!G.bibs) initWarm(); if (!G.bibs) break;
+          if (!sp) { sp = makeSprite(q.p, 2, 2, 'CM', 0.5, 0.5, 0); const kt = G.kits[q.side]; Object.assign(sp, { staff: true, num: '', kitOv: q.off ? kt : { shirt: G.bibs[tm], trim: shadeHex(G.bibs[tm], -0.25), shorts: kt.shorts, socks: kt.socks, pat: 0 } }); G.seat3d.set(q.p.id, sp); }
+          const cheer = G.state === 'goal' && G.celebr && G.celebr.scorer.team === tm;
+          Object.assign(sp, { x: -4.75, y: q.y, vx: 0, vy: 0, dx: 1, dy: 0 });
+          out.push(g3dBody(sp, { key: 'b' + q.p.id, num: '', name: '', sit: !cheer, arms: cheer ? 'cheer' : null, jump: cheer ? Math.abs(Math.sin(G.time * 8 + q.i)) * 0.3 : 0, x: cheer ? -4.3 : -4.75 }));
         }
       }
     }
@@ -17168,12 +17373,13 @@ const Game2D = (() => {
       items.push({ y: PY(G.ref.x, G.ref.y), p: G.ref });
       for (const l of G.lines) items.push({ y: PY(l.x, l.y), p: l });
       if (!G.solo && !G.tr) {
-        for (const c of G.coaches) if (c.team === 1 || (S.coach && S.coach.look)) items.push({ y: PY(c.x, c.y), coach: c });
+        for (const c of G.coaches) items.push({ y: PY(c.x, c.y), coach: c });
+        for (const w of G.warm || []) items.push({ y: PY(w.x, w.y), p: w });
         for (const q of benchSeats()) items.push({ y: PY(q.x, q.y), seat: q });
       }
     }
     items.sort((u, v) => u.y - v.y);
-    if (!D3) for (const it of items) { if (it.coach) drawCoach(PX(it.coach.x, it.coach.y), it.y, s, it.coach); else if (it.seat) drawSeated(it.seat, PX(it.seat.x, it.seat.y), it.y, s); else { drawPlayer(it.p, PX(it.p.x, it.p.y), it.y, s); if (it.p.flagC) drawFlag(PX(it.p.x, it.p.y), it.y, s, it.p); } }
+    if (!D3) for (const it of items) { if (it.coach) { if (it.coach.sp) drawPlayer(it.coach.sp, PX(it.coach.x, it.coach.y), it.y, s); else drawCoach(PX(it.coach.x, it.coach.y), it.y, s, it.coach); } else if (it.seat) drawSeated(it.seat, PX(it.seat.x, it.seat.y), it.y, s); else { drawPlayer(it.p, PX(it.p.x, it.p.y), it.y, s); if (it.p.flagC) drawFlag(PX(it.p.x, it.p.y), it.y, s, it.p); } }
     // the ball is always drawn last: with these tall cartoon players it would otherwise vanish behind the carrier
     if (!D3) drawBall(s);
     // shot power and sprint stamina of the controlled player
@@ -17964,7 +18170,10 @@ const Game2D = (() => {
     let pc;
     const k = spec.kind;
     const dimsSp = [G_SP && G_SP.tag, 'ULTRA ESPORTE', 'ULTRA MANAGER', 'GUARANÁ GOLAÇO'].filter(Boolean);
-    if (k === 'shot' || k === 'penalty') {
+    if (k === 'lab') { // debug: stage any poses (used to tune the 3D animations)
+      for (const o of spec.ents) { const side = o.side ? defSide : attSide, pl = o.gk ? (o.side ? gkP : myGK) : pick(o.side ? defT : attT, o.pos || ['ST', 'CM'], used); if (pl) E.push(ent(pl, side, o)); }
+      Object.assign(B, spec.ball || {}); pc = spec.pc;
+    } else if (k === 'shot' || k === 'penalty') {
       const sx = k === 'penalty' ? 34 : 34 + (rr() - 0.5) * 12, sy = k === 'penalty' ? 11 : 14 + rr() * 6, left = rr() < 0.5;
       const bx = 34 + (left ? -1 : 1) * (2.6 + rr() * 0.8), bz = 0.5 + rr() * 1.6;
       E.push(ent(star, attSide, { x: sx, y: sy, dx: (34 - sx) * 0.05, dy: -1, kick: 1, kickPow: 24, kickVz: 2, lookX: sx, lookY: sy - 2 }));
@@ -18008,7 +18217,7 @@ const Game2D = (() => {
     if (!pc) return null;
     const oldTid = G_SP.tid; G_SP.tid = [hT.id, aT.id];
     let url = null;
-    try { url = G3D.shoot({ PW, PL, EX: 22, BOX_W, BOX_D, GOAL_W, GOAL_H, SPONSORS: dimsSp.concat(SPONSORS).slice(0, 8) }, E, B, pc, spec.w || 960, spec.h2 || 600); } catch (e) { console.error('photo', e); url = null; }
+    try { url = G3D.shoot({ PW, PL, EX: 22, BOX_W, BOX_D, GOAL_W, GOAL_H, SPONSORS: dimsSp.concat(SPONSORS).slice(0, 8), BOARDS: boardBrands(hT.id, aT.id) }, E, B, pc, spec.w || 960, spec.h2 || 600); } catch (e) { console.error('photo', e); url = null; }
     G_SP.tid = oldTid;
     return url;
   }
@@ -19787,7 +19996,7 @@ function plOpenSeasonEnd(sum) {
   const offerCard = (o) => `<button class="offer" data-a="plEndPick" data-id="${o.id}"><div class="row">${crest(o.team, 40)}<div class="grow"><div class="tn" style="font-size:20px">${esc(teamName(o.team))}</div><div class="muted" style="font-size:12px">${o.y} anos · ${money(o.w)}/sem · papel: ${esc(o.role)}</div></div></div><span class="btn sm primary" style="align-self:flex-start">Assinar</span></button>`;
   openModal(() => modalShell('Fim de temporada', `
     <div class="row wrap" style="gap:16px">${crest(t, 64)}<div class="grow"><div class="disp" style="font-size:30px;font-weight:800">${esc(p.n)} · ${esc(t.n)}</div>
-      <div class="muted">${sum.league ? `${sum.pos}º lugar na ${esc(sum.league)}` : ''} · overall ${sum.ovr} · ${sum.age} anos</div></div>${sum.coins ? `<div class="coin-pill" style="font-size:18px"><span class="coin">F</span>+${sum.coins}</div>` : ''}</div>
+      <div class="muted">${sum.league ? `${sum.pos}º lugar na ${esc(sum.league)}` : ''} · overall ${sum.ovr} · ${sum.age} anos</div></div></div>
     <div class="grid g4" style="margin-top:16px">${plStatTile('Jogos', c.a, `${c.s} titular`)}${plStatTile('Gols', c.g)}${plStatTile('Assistências', c.as)}${plStatTile('Nota média', c.n ? (c.rs / c.n).toFixed(2) : '—')}</div>
     ${sum.titles.length ? `<div class="panel" style="margin-top:14px"><h3>Títulos da temporada</h3><div class="trophy-grid">${sum.titles.map((tr) => `<div class="trophy-card">${trophySVG(tr.key, 56)}<div style="font-weight:700">${esc(tr.name)}</div></div>`).join('')}</div></div>` : ''}
     <div class="panel" style="margin-top:14px"><h3>Metas do treinador</h3>${sum.objs.map((o) => `<div class="row" style="gap:8px"><span style="color:${o.ok ? 'var(--win)' : 'var(--loss)'}">${o.ok ? '✔' : '✘'}</span><span>${esc(o.t)}</span></div>`).join('')}
