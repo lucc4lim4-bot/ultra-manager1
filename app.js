@@ -6407,7 +6407,9 @@ function supplierOf(teamId) {
 // the advertising boards around the pitch: the brands of the game (both clubs' shirt sponsors and kit makers, the user's deals, then other real brands)
 function boardBrands(hId, aId) {
   const out = [], seen = new Set();
-  const addB = (b) => { if (b == null || b < 0 || !SP_BRANDS[b] || seen.has('b' + b)) return; seen.add('b' + b); const x = SP_BRANDS[b], lg = x[4] || { sh: b % 9, c1: '#0b1d3d', c2: '#ffffff' }; out.push({ name: x[1], c1: lg.c1, c2: lg.c2, lg, icon: spIconOf(b) }); };
+  const BOLD = [['#0b1d3d', '#ffffff'], ['#b0121b', '#ffffff'], ['#111111', '#ffd34d'], ['#0b5e34', '#ffffff'], ['#1f4fbf', '#ffffff'], ['#5a1f8a', '#ffffff'], ['#e36414', '#111111']];
+  const dull = (h) => { const [r, g, bb] = hexToRgb(h || '#888888'); return Math.max(r, g, bb) - Math.min(r, g, bb) < 28 && lum(h) > 0.3 && lum(h) < 0.85; };
+  const addB = (b) => { if (b == null || b < 0 || !SP_BRANDS[b] || seen.has('b' + b)) return; seen.add('b' + b); const x = SP_BRANDS[b]; let lg = x[4] || { sh: b % 9, c1: BOLD[b % BOLD.length][0], c2: BOLD[b % BOLD.length][1] }; if (dull(lg.c1)) lg = Object.assign({}, lg, { c1: BOLD[b % BOLD.length][0], c2: dull(lg.c2) ? BOLD[b % BOLD.length][1] : lg.c2 }); out.push({ name: x[1], c1: lg.c1, c2: lg.c2, lg, icon: spIconOf(b) }); };
   const addS = (k) => { if (k == null || k < 0 || !SP_SUPS[k] || seen.has('s' + k)) return; seen.add('s' + k); const x = SP_SUPS[k]; out.push({ name: String(x.n).toUpperCase(), c1: x.c1 || '#111111', c2: x.c2 || '#ffffff', lg: { sh: x.sh || 0, c1: x.c1 || '#111111', c2: x.c2 || '#ffffff' }, icon: x.ic || 'star' }); };
   try {
     for (const id of [hId, aId]) if (id) { addB(sponsBrandOf(id)); addS(supplierOf(id)); }
@@ -14086,7 +14088,7 @@ const Game2D = (() => {
     if (cb) cb(res);
   }
   // ---- the people around the pitch: referee, two assistants (flags), both coaches and the substitutes on their benches
-  const BENCH_X = -4.7, TECH_X = -2.1;
+  const BENCH_X = -4.6, TECH_X = -2.1;
   function initStaff() {
     const mk = (x, y) => ({ x, y, vx: 0, vy: 0, ph: Math.random() * 6 });
     // the officials are drawn with the same body, run cycle and shadow as the players (own kit, no shirt number)
@@ -14223,9 +14225,7 @@ const Game2D = (() => {
   function drawBenchGround(s) {
     for (const team of [0, 1]) {
       const y0 = PL / 2 + (team === 0 ? 11 : -11);
-      const pts = [[-6.2, y0 - 9.5], [-3.5, y0 - 9.5], [-3.5, y0 + 9.5], [-6.2, y0 + 9.5]];
-      ctx.fillStyle = 'rgba(15,20,28,0.55)'; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(1, s * 0.07);
-      ctx.beginPath(); pts.forEach(([x, y], i) => { const X = PX(x, y), Y = PY(x, y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(1, s * 0.07);
       // the technical area line
       ctx.strokeStyle = 'rgba(255,255,255,0.5)';
       ctx.beginPath(); ctx.moveTo(PX(-0.8, y0 - 8), PY(-0.8, y0 - 8)); ctx.lineTo(PX(-3.3, y0 - 8), PY(-3.3, y0 - 8)); ctx.lineTo(PX(-3.3, y0 + 8), PY(-3.3, y0 + 8)); ctx.lineTo(PX(-0.8, y0 + 8), PY(-0.8, y0 + 8)); ctx.stroke();
@@ -14265,6 +14265,28 @@ const Game2D = (() => {
   }
   // a substitute sitting on the bench: shirt, shorts, legs, head
   function drawSeated(q, X, Y, s) {
+    if (!G.seat2d) G.seat2d = new Map();
+    let sp = G.seat2d.get(q.p.id);
+    if (!sp && G.kits) {
+      if (!G.bibs) initWarm();
+      const tm = q.side === sideOf(0) ? 0 : 1, kt = G.kits[q.side];
+      sp = makeSprite(q.p, tm, q.side, 'CM', 0.5, 0.5, 0);
+      Object.assign(sp, { staff: true, num: '', label: '', kitOv: q.off || !G.bibs ? kt : { shirt: G.bibs[tm], trim: shadeHex(G.bibs[tm], -0.25), shorts: kt.shorts, socks: kt.socks, pat: 0 } });
+      G.seat2d.set(q.p.id, sp);
+    }
+    if (sp) {
+      const tm = q.side === sideOf(0) ? 0 : 1, cheer = G.state === 'goal' && G.celebr && G.celebr.scorer.team === tm;
+      Object.assign(sp, { x: q.x, y: q.y, vx: 0, vy: 0, dx: 1, dy: 0, jmp: cheer ? (sp.jmp > 0 ? sp.jmp : 0.8) : 0 });
+      if (cheer) { drawPlayer(sp, X, Y, s * 0.94); return; } // they jump up for their team's goal
+      // sitting: the body drops onto the seat, the shins come forward in front of it
+      const kt = sp.kitOv, drop = s * 0.55, s2 = s * 0.92;
+      ctx.save(); ctx.beginPath(); ctx.rect(X - s * 2, Y - s * 4, s * 4, s * 4 - s * 0.5); ctx.clip(); // keep the body down to the seat
+      drawPlayer(sp, X, Y + drop, s2); ctx.restore();
+      ctx.fillStyle = kt.shorts || '#222'; rr(X - s * 0.29, Y - s * 0.56, s * 0.58, s * 0.2, s * 0.07); ctx.fill(); // thighs, seen from the front
+      ctx.fillStyle = kt.socks || '#eee'; ctx.fillRect(X - s * 0.24, Y - s * 0.38, s * 0.16, s * 0.34); ctx.fillRect(X + s * 0.08, Y - s * 0.38, s * 0.16, s * 0.34);
+      ctx.fillStyle = '#16181c'; ctx.fillRect(X - s * 0.26, Y - s * 0.06, s * 0.2, s * 0.09); ctx.fillRect(X + s * 0.06, Y - s * 0.06, s * 0.2, s * 0.09);
+      return;
+    }
     const kit = G.kits[q.side], lk = skinFor(q.p);
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(X, Y + s * 0.05, s * 0.45, s * 0.18, 0, 0, Math.PI * 2); ctx.fill();
@@ -14279,6 +14301,17 @@ const Game2D = (() => {
     ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(X - s * 0.12, Y - s * 1.88, s * 0.033, 0, Math.PI * 2); ctx.arc(X + s * 0.12, Y - s * 1.88, s * 0.033, 0, Math.PI * 2); ctx.fill();
     // they stand up and cheer for their own goal
     if (G.state === 'goal' && G.celebr && G.celebr.scorer.team === (q.side === sideOf(0) ? 0 : 1)) { ctx.strokeStyle = lk.skin; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(X - s * 0.34, Y - s * 1.4); ctx.lineTo(X - s * 0.55, Y - s * 2.2); ctx.moveTo(X + s * 0.34, Y - s * 1.4); ctx.lineTo(X + s * 0.55, Y - s * 2.2); ctx.stroke(); }
+  }
+  // the coach is not a player in a dark kit: white shirt collar, tie, jacket lapels and a gesture of his own
+  function coachDress(c, X, Y, s) {
+    const q = c.sp; if (!q) return;
+    const fr = sdir(q.dx, q.dy); if (fr.y < 0.35) return; // only when he faces us
+    const lk = c.team === 1 ? G.oppLook : G.myLook || {}, jump = c.mode === 'celeb' ? Math.abs(Math.sin(G.time * 9)) * s * 0.25 : 0, yT = Y - s * 1.72 - jump;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#f4f4f4'; ctx.beginPath(); ctx.moveTo(X - s * 0.15, yT); ctx.lineTo(X + s * 0.15, yT); ctx.lineTo(X, yT + s * 0.42); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = lk.tie || '#c0392b'; ctx.beginPath(); ctx.moveTo(X - s * 0.04, yT + s * 0.04); ctx.lineTo(X + s * 0.04, yT + s * 0.04); ctx.lineTo(X + s * 0.06, yT + s * 0.36); ctx.lineTo(X, yT + s * 0.44); ctx.lineTo(X - s * 0.06, yT + s * 0.36); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = Math.max(1, s * 0.04); ctx.beginPath(); ctx.moveTo(X - s * 0.17, yT); ctx.lineTo(X - s * 0.02, yT + s * 0.5); ctx.moveTo(X + s * 0.17, yT); ctx.lineTo(X + s * 0.02, yT + s * 0.5); ctx.stroke();
+    if (c.mode === 'point') { ctx.strokeStyle = lk.suit || '#22304a'; ctx.lineWidth = s * 0.16; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(X + s * 0.33, yT + s * 0.1); ctx.lineTo(X + s * 0.9, yT - s * 0.15); ctx.stroke(); ctx.lineCap = 'butt'; ctx.fillStyle = (SKINS[lk.skin] || SKINS[1]); ctx.beginPath(); ctx.arc(X + s * 0.95, yT - s * 0.17, s * 0.09, 0, Math.PI * 2); ctx.fill(); }
   }
   function drawCoach(X, Y, s, c) {
     const lk = c && c.team === 1 ? G.oppLook : S.coach && S.coach.look; if (!lk) return;
@@ -17116,6 +17149,36 @@ const Game2D = (() => {
     stand(-EX, PL + 7.5, PW + EX, PL + EX, G.m.n ? crowdCols : awayCols.concat(crowdCols.slice(0, 4)), false);
     stand(-EX, -7.5, -7.5, PL + 7.5, crowdCols, true);
     stand(PW + 7.5, -7.5, PW + EX, PL + 7.5, crowdCols, true);
+    // the stadium's structure over the crowd: a concourse between the two tiers, the front wall, the roof's shadow and its edge
+    {
+      const tierD = 6.2; // the lower tier is this deep, then the concourse
+      g.fillStyle = night ? '#232a33' : '#4a5560';
+      g.fillRect(-EX, -7.5 - tierD - 0.9, wM, 0.9); g.fillRect(-EX, PL + 7.5 + tierD, wM, 0.9);
+      g.fillRect(-7.5 - tierD - 0.9, -7.5 - tierD, 0.9, PL + 15 + tierD * 2); g.fillRect(PW + 7.5 + tierD, -7.5 - tierD, 0.9, PL + 15 + tierD * 2);
+      g.fillStyle = 'rgba(255,255,255,0.1)'; // vomitories (the tunnels up into the tier)
+      for (let x = 2; x < PW; x += 14) { g.fillRect(x, -7.5 - tierD - 0.9, 2.2, 0.9); g.fillRect(x, PL + 7.5 + tierD, 2.2, 0.9); }
+      for (let y = 4; y < PL; y += 14) { g.fillRect(-7.5 - tierD - 0.9, y, 0.9, 2.2); g.fillRect(PW + 7.5 + tierD, y, 0.9, 2.2); }
+      // roof: the outer part of the upper tier sits in its shadow; the steel edge catches the light
+      const roofIn = 4.5, sh = (x0, y0, w, h, gx0, gy0, gx1, gy1) => { const gr = g.createLinearGradient(gx0, gy0, gx1, gy1); gr.addColorStop(0, night ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x0, y0, w, h); };
+      sh(-EX, -EX, wM, roofIn + 3, 0, -EX, 0, -EX + roofIn + 3); sh(-EX, PL + EX - roofIn - 3, wM, roofIn + 3, 0, PL + EX, 0, PL + EX - roofIn - 3);
+      sh(-EX, -EX, roofIn + 3, hM, -EX, 0, -EX + roofIn + 3, 0); sh(PW + EX - roofIn - 3, -EX, roofIn + 3, hM, PW + EX, 0, PW + EX - roofIn - 3, 0);
+      g.fillStyle = night ? '#59626e' : '#c9ced4';
+      g.fillRect(-EX, -EX, wM, 0.5); g.fillRect(-EX, PL + EX - 0.5, wM, 0.5); g.fillRect(-EX, -EX, 0.5, hM); g.fillRect(PW + EX - 0.5, -EX, 0.5, hM);
+      g.fillStyle = night ? 'rgba(255,240,200,0.9)' : 'rgba(255,255,255,0.55)'; // lamps along the roof edge
+      for (let x = -EX + 3; x < PW + EX - 2; x += 6) { g.fillRect(x, -EX + 0.55, 1.2, 0.35); g.fillRect(x, PL + EX - 0.9, 1.2, 0.35); }
+      for (let y = -EX + 3; y < PL + EX - 2; y += 6) { g.fillRect(-EX + 0.55, y, 0.35, 1.2); g.fillRect(PW + EX - 0.9, y, 0.35, 1.2); }
+      // the front wall of the lower tier
+      g.fillStyle = night ? '#2c333c' : '#59636e';
+      g.fillRect(-7.5, -7.5, PW + 15, 0.35); g.fillRect(-7.5, PL + 7.15, PW + 15, 0.35); g.fillRect(-7.5, -7.5, 0.35, PL + 15); g.fillRect(PW + 7.15, -7.5, 0.35, PL + 15);
+      // floodlight towers in the four corners: the mast's foot, the bank of lamps and its glow
+      for (const [cx, cy] of [[-EX + 2.2, -EX + 2.2], [PW + EX - 2.2, -EX + 2.2], [-EX + 2.2, PL + EX - 2.2], [PW + EX - 2.2, PL + EX - 2.2]]) {
+        const gl = g.createRadialGradient(cx, cy, 0.5, cx, cy, night ? 9 : 5); gl.addColorStop(0, night ? 'rgba(255,246,214,0.55)' : 'rgba(255,255,255,0.25)'); gl.addColorStop(1, 'rgba(255,246,214,0)'); g.fillStyle = gl; g.fillRect(cx - 9, cy - 9, 18, 18);
+        g.save(); g.translate(cx, cy); g.rotate(Math.atan2(PL / 2 - cy, PW / 2 - cx) + Math.PI / 2);
+        g.fillStyle = '#20252b'; g.fillRect(-2.2, -0.9, 4.4, 1.8); g.fillStyle = night ? '#fff6dc' : '#e9edf2';
+        for (let r2 = 0; r2 < 2; r2++) for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(-1.7 + k * 0.85, -0.42 + r2 * 0.84, 0.3, 0, Math.PI * 2); g.fill(); }
+        g.restore();
+      }
+    }
     // banners hung on the front of the stands: the club's cry, its name and its supporters' group
     const faixa = (x, y, w, h, c1, c2, text, rot) => {
       g.fillStyle = c1; g.fillRect(x, y, w, h); g.fillStyle = c2; g.fillRect(x, y, w, h * 0.14); g.fillRect(x, y + h * 0.86, w, h * 0.14);
@@ -17156,6 +17219,9 @@ const Game2D = (() => {
       gr.addColorStop(0, shade(cols[0], 0.12)); gr.addColorStop(1, shade(cols[0], -0.15));
       g.fillStyle = gr; g.fillRect(x, y, w, h);
       g.fillStyle = 'rgba(0,0,0,0.35)'; if (vertical) g.fillRect(x + w - 0.08, y, 0.08, h); else g.fillRect(x, y + h - 0.08, w, 0.08);
+      g.fillStyle = 'rgba(0,0,0,0.22)'; // the board's shadow on the grass, on the pitch side
+      if (vertical) g.fillRect(x < 0 ? x + w : x - 0.55, y, 0.55, h); else g.fillRect(x, y < 0 ? y + h : y - 0.55, w, 0.55);
+      g.fillStyle = 'rgba(255,255,255,0.18)'; if (vertical) g.fillRect(x, y, 0.08, h); else g.fillRect(x, y, w, 0.08);
       g.save();
       g.setTransform(1, 0, 0, 1, (x + w / 2 + EX) * TS, (y + h / 2 + EX) * TS);
       if (vertical) g.rotate(-Math.PI / 2);
@@ -17171,9 +17237,20 @@ const Game2D = (() => {
     };
     let bi = hashStr(String(G.m.h)) % SPONSORS.length;
     for (let x = -4; x < PW + 4; x += 9) { board(x, -4.9, 8.8, 0.95, false, bi++); board(x, PL + 3.95, 8.8, 0.95, false, bi++); }
-    for (let y = 0; y < PL; y += 10.5) { board(-4.9, y, 0.95, 10.3, true, bi++); board(PW + 3.95, y, 0.95, 10.3, true, bi++); }
-    // dugouts on the left touchline
-    for (const y of [PL / 2 - 12, PL / 2 + 5]) { g.fillStyle = '#20262c'; g.fillRect(-4.2, y, 2.6, 7); g.fillStyle = 'rgba(160,200,230,0.35)'; g.fillRect(-4.0, y + 0.2, 2.2, 6.6); }
+    for (let y = 0; y < PL; y += 10.5) { if (y + 10.3 < PL / 2 - 21 || y > PL / 2 + 21) board(-4.9, y, 0.95, 10.3, true, bi++); board(PW + 3.95, y, 0.95, 10.3, true, bi++); }
+    { const yA = PL / 2 - 21, yB = PL / 2 + 21; board(-4.9, Math.max(0, yA - 10.3), 0.95, Math.min(10.3, yA), true, bi++); board(-4.9, yB, 0.95, Math.min(10.3, PL - yB), true, bi++); }
+    // the two dugouts on the left touchline (same place as in 3D): concrete floor, back wall, a bench in each club's colour
+    const dugC = [G.kits ? G.kits[sideOf(0)].shirt : home.c1, G.kits ? G.kits[sideOf(1)].shirt : away.c1];
+    for (const team of [0, 1]) {
+      const y0 = PL / 2 + (team === 0 ? 11 : -11), y1 = y0 - 9.3, h = 18.6;
+      g.fillStyle = '#5d6168'; g.fillRect(-7.2, y1 - 0.3, 4.1, h + 0.6); // apron
+      const fl = g.createLinearGradient(-6.9, 0, -3.3, 0); fl.addColorStop(0, '#3a3f47'); fl.addColorStop(1, '#4b515a'); g.fillStyle = fl; g.fillRect(-6.9, y1, 3.6, h);
+      g.fillStyle = '#1d2228'; g.fillRect(-7.2, y1 - 0.3, 0.55, h + 0.6); // back wall
+      g.fillStyle = '#23292f'; g.fillRect(-7.2, y1 - 0.3, 4.1, 0.3); g.fillRect(-7.2, y1 + h, 4.1, 0.3); // side walls
+      g.fillStyle = shade(dugC[team], -0.25); g.fillRect(-5.75, y1 + 0.25, 0.95, h - 0.5); // bench seat
+      g.fillStyle = shade(dugC[team], 0.08); for (let k = 0; k < 11; k++) g.fillRect(-5.7, y1 + 0.55 + k * 1.62, 0.85, 1.35); // seats
+      g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(-6.65, y1, 0.12, h);
+    }
     TEX = c;
     if (window.__umc) window.__umc.tex = c;
   }
@@ -17507,7 +17584,7 @@ const Game2D = (() => {
       }
     }
     items.sort((u, v) => u.y - v.y);
-    if (!D3) for (const it of items) { if (it.coach) { if (it.coach.sp) drawPlayer(it.coach.sp, PX(it.coach.x, it.coach.y), it.y, s); else drawCoach(PX(it.coach.x, it.coach.y), it.y, s, it.coach); } else if (it.seat) drawSeated(it.seat, PX(it.seat.x, it.seat.y), it.y, s); else { drawPlayer(it.p, PX(it.p.x, it.p.y), it.y, s); if (it.p.flagC) drawFlag(PX(it.p.x, it.p.y), it.y, s, it.p); } }
+    if (!D3) for (const it of items) { if (it.coach) { if (it.coach.sp) { drawPlayer(it.coach.sp, PX(it.coach.x, it.coach.y), it.y, s); coachDress(it.coach, PX(it.coach.x, it.coach.y), it.y, s); } else drawCoach(PX(it.coach.x, it.coach.y), it.y, s, it.coach); } else if (it.seat) drawSeated(it.seat, PX(it.seat.x, it.seat.y), it.y, s); else { drawPlayer(it.p, PX(it.p.x, it.p.y), it.y, s); if (it.p.flagC) drawFlag(PX(it.p.x, it.p.y), it.y, s, it.p); } }
     // the ball is always drawn last: with these tall cartoon players it would otherwise vanish behind the carrier
     if (!D3) drawBall(s);
     // shot power and sprint stamina of the controlled player
