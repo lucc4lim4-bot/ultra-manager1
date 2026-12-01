@@ -1055,7 +1055,7 @@ function prepareSide(teamId, m) {
     if (S.pl && teamId === S.user.team) plShapeSide(m, lu, FORMATIONS[formation], players);
     xi = lu.xi; bench = lu.bench;
   }
-  return { id: teamId, form: formation, slots: FORMATIONS[formation].map((s) => s[0]), xi: xi.slice(), bench: bench.slice(), mentality: t.ment || 0, style: isUser ? (t.sty || 'bal') : aiStyle(t), ti: isUser ? t.ti || null : null, pi: isUser ? t.pi || null : null, sp: isUser ? t.sp || null : null };
+  return { id: teamId, form: formation, slots: FORMATIONS[formation].map((s) => s[0]), xi: xi.slice(), bench: bench.slice(), mentality: t.ment || 0, style: isUser ? (t.sty || 'bal') : aiStyleVs(t, m), ti: isUser ? t.ti || null : null, pi: isUser ? t.pi || null : null, sp: isUser ? t.sp || null : null };
 }
 
 function sideRatings(side, day) {
@@ -1110,6 +1110,11 @@ function computeRates(st, m) {
   xh *= 1 + mh * 0.12 - ma * 0.06; xa *= 1 + ma * 0.12 - mh * 0.06;
   const f0 = sideStyle(st.sides[0]), f1 = sideStyle(st.sides[1]);
   xh *= (1 + f0.own) * (1 + f1.opp); xa *= (1 + f1.own) * (1 + f0.opp);
+  const vs = (a, b) => (STYLE_VS[a.style] || {})[b.style] || 0; // the matchup of the two styles
+  xh *= 1 + vs(st.sides[0], st.sides[1]); xa *= 1 + vs(st.sides[1], st.sides[0]);
+  // the computer's coaches prepare their games too (the user does not get the only well-coached side)
+  const aiC = (s) => (isCoachTeam(s.id) ? 0 : 0.02 + clamp((teamRating(s.id) - 70) / 600, -0.01, 0.02));
+  xh *= 1 + aiC(st.sides[0]) * 0.6; xa *= 1 - aiC(st.sides[0]) * 0.4; xa *= 1 + aiC(st.sides[1]) * 0.6; xh *= 1 - aiC(st.sides[1]) * 0.4;
   const cap = zo ? 11 : 4.2;
   st.xg = [clamp(xh, 0.15, cap), clamp(xa, 0.12, cap)];
   const poss = clamp(50 + 2.2 * (R[0].M - R[1].M) + (neutral ? 0 : 3) + f0.poss - f1.poss, 26, 74);
@@ -1502,14 +1507,54 @@ function loadPlayersTeams(data) {
   for (const id in S.teams) setBudgets(S.teams[id]);
 }
 const BRA_BUDGET_K = 0.55;
+// the real debts of the three big São Paulo clubs at the end of 2025 (club balance sheets, as reported by Estadão / A Crítica /
+// DGABC in April 2026), converted at R$ 6.30 per euro; the club has 7 seasons to pay them off. Half of each instalment comes out of
+// the football budget, the other half from the club's other revenue (social club, stadium, renegotiated tax debts)
+const REAL_DEBTS = { corinthians: 2.72e9, palmeiras: 1.13e9, saopaulo: 858.2e6 }, BRL_PER_EUR = 6.3, DEBT_SEASONS = 7, DEBT_CASH = 0.5;
+function initDebts() {
+  if (!S || S.era !== 2026 || S.mode === 'national' || (S.flags && S.flags.debts)) return;
+  S.flags = S.flags || {}; S.flags.debts = 1; S.debts = S.debts || {};
+  for (const t of Object.values(S.teams)) {
+    const brl = REAL_DEBTS[t.key]; if (!brl || t.isNat) continue;
+    const total = roundMoney(brl / BRL_PER_EUR);
+    S.debts[t.id] = { total, left: total, paid: 0, perSeason: total / DEBT_SEASONS, seasons: DEBT_SEASONS, y0: yearOf(S.date), brl };
+  }
+}
+function debtMonth() {
+  if (S.presim || !S.debts || !S.user || S.coach.unemployed) return;
+  const t = S.teams[S.user.team], d = t && S.debts[t.id];
+  if (!d || d.left <= 0) return;
+  const part = Math.min(d.left, d.perSeason / 12), cash = roundMoney(part * DEBT_CASH);
+  if (t.budget >= cash) { t.budget -= cash; d.left = Math.max(0, d.left - part); d.paid += part; d.lastPay = cash; }
+  else { // could not pay the instalment: what is missing rolls over with interest and the board is not happy
+    const short = cash - Math.max(0, t.budget); d.paid += part - short; d.left = Math.max(0, d.left - part + short * 1.03); t.budget = 0; d.lastPay = cash - short; d.late = (d.late || 0) + 1;
+    if (S.board) S.board.conf = clamp(S.board.conf - 3, 0, 100);
+    addInbox('board', 'Diretoria', 'Parcela da dívida atrasada', `Não houve caixa para a parcela de ${fmtMoney(cash)} da dívida. ${fmtMoney(short)} foram para a próxima, com juros. Venda jogadores ou corte a folha.`);
+  }
+  if (d.left <= 0) addInbox('board', 'Diretoria', 'Dívida quitada!', `${t.n} pagou a última parcela da dívida. O caixa volta a ser só do futebol.`);
+}
+function debtPayExtra(v) {
+  const t = S.teams[S.user.team], d = S.debts && S.debts[t.id];
+  if (!d || d.left <= 0) return { ok: false, msg: 'Não há dívida.' };
+  v = Math.min(v, d.left, t.budget); if (v <= 0) return { ok: false, msg: 'Sem caixa para antecipar.' };
+  t.budget -= v; d.left -= v; d.paid += v; if (S.board) S.board.conf = clamp(S.board.conf + Math.min(4, v / Math.max(1, d.perSeason) * 4), 0, 100);
+  return { ok: true, msg: `${fmtMoney(v)} antecipados. Restam ${fmtMoney(d.left)}.` };
+}
+// Brazilian football money: Flamengo and Palmeiras are in a league of their own, everyone else has a lot less to spend
+const BRA_TOP = new Set(['flamengo', 'palmeiras']);
+function braTop(t) { return !!(t && BRA_TOP.has(t.key)); }
+function braBudgetK(t) { return braTop(t) ? 0.6 : (t.fin || 2) >= 3 ? 0.4 : 0.36; }
+function braCashShare(t) { return t && t.c === 'BRA' && !t.isNat ? (braTop(t) ? 0.6 : 0.42) : 1; } // of each real the club earns, how much is free for signings
 // July (or January in South America): the board sets the budgets. Half of what was left in the bank carries over
 // (capped), so a well-run club builds up money instead of starting from scratch every year; the wage budget leaves
 // room to sign and to renew
 function setBudgets(t, rollover) {
   const fin = t.fin || 2;
   const mf = moneyFactor();
-  const base = [3e6, 8e6, 20e6, 45e6, 90e6, 160e6, 240e6][clamp(fin, 0, 6)] * (t.c === 'BRA' ? BRA_BUDGET_K : 1); // Brazilian clubs have less to spend
-  const fresh = base * mf * (0.75 + rnd() * 0.5);
+  const base = [3e6, 8e6, 20e6, 45e6, 90e6, 160e6, 240e6][clamp(fin, 0, 6)] * (t.c === 'BRA' && !t.isNat ? braBudgetK(t) : 1); // Brazilian clubs have less to spend
+  let fresh = base * mf * (0.75 + rnd() * 0.5);
+  const dbt = S.debts && S.debts[t.id]; // a club in debt sees part of the new money go straight to its creditors
+  if (rollover && dbt && dbt.left > 0 && !(S.user && S.user.team === t.id)) { const inst = Math.min(dbt.left, dbt.perSeason); dbt.left = Math.max(0, dbt.left - inst); dbt.paid = (dbt.paid || 0) + inst; fresh = Math.max(base * mf * 0.15, fresh - inst * DEBT_CASH); }
   const carry = rollover ? clamp(t.budget || 0, 0, base * mf * 2) * 0.5 : 0;
   t.budget = roundMoney(fresh + carry);
   const wages = sum(squadOf(t.id), (p) => p.w || 0);
@@ -1634,6 +1679,8 @@ function ensureUserInUltraLeague(divIdx) {
 }
 function finishCareerStart(teamId) {
   S.presim = false;
+  initDebts();
+  { const d = S.debts && S.debts[teamId]; if (d && typeof addInbox === 'function') setTimeout(() => addInbox('board', 'Diretoria', 'A dívida do clube', `O clube deve ${fmtMoney(d.left)} (R$ ${(d.brl / 1e9).toFixed(2).replace('.', ',')} bilhão no balanço de 2025). O acordo com os credores dá ${d.seasons} temporadas para quitar: ${fmtMoney(d.perSeason)} por temporada, metade dela sai do orçamento do futebol, em parcelas mensais. Acompanhe em Escritório › Finanças.`), 0); }
   if (S.euPending) { const y = S.euPending; S.euPending = 0; createEUSeason(y, true); }
   const t = S.teams[teamId];
   S.seasonStart = S.date;
@@ -2568,8 +2615,8 @@ function sellerImportance(p) {
   const sq = squadOf(t.id).sort(by((x) => x.o, -1));
   const rank = sq.findIndex((x) => x.id === p.id);
   if (p.tl) return 0.85;
-  if (rank < 3) return 1.55;
-  if (rank < 11) return 1.28;
+  if (rank < 3) return 2.1;
+  if (rank < 11) return 1.5;
   if (rank < 18) return 1.08;
   return 0.95;
 }
@@ -2647,10 +2694,12 @@ function aiTransferDay(fast) {
   // busier market: the summer opens with a rush, and the deadline days are hectic
   const rush = (t.m === 6 || t.m === 7) && t.d <= 25 || (t.m === 1 && t.d <= 12);
   const per = closing ? 0.2 : rush ? 0.1 : 0.07;
+  if (t.d === 1 || (t.m === 6 && t.d === 2) || (t.m === 1 && t.d === 2)) { aiListPlayers(ids); if ((t.m === 6 || t.m === 1) && t.d <= 2) S.tr.soldCore = {}; }
   for (const tid of ids) {
-    const lacking = teamCount(tid) < 3;
-    if (rnd() > per && !(closing && lacking && rnd() < (last ? 1 : 0.35))) continue;
+    const lacking = teamCount(tid) < 3, mustReplace = S.tr.reinvest && S.tr.reinvest[tid] && S.date - S.tr.reinvest[tid] < 25;
+    if (rnd() > per * (mustReplace ? 4 : 1) && !(closing && lacking && rnd() < (last ? 1 : 0.35))) { if (rnd() < 0.012) aiAmbition(S.teams[tid]); continue; }
     aiTryBuy(S.teams[tid], closing);
+    if (mustReplace && rnd() < 0.5) S.tr.reinvest[tid] = 0;
     if (last && teamCount(tid) < 3) aiSellSurplus(S.teams[tid], true);
   }
   // AI offers to the user
@@ -2776,13 +2825,17 @@ function aiTryBuy(t, closing) {
     const price = p.t ? askingPrice(p) : 0;
     if (price > t.budget * 1.05) continue;
     if (seller && !seller.ext && teamRating(seller.id) > lvl + 5 && !p.tl && sellerImportance(p) > 1.2) continue;
+    if (seller && !seller.ext && !p.tl && sellerImportance(p) >= 1.5 && ((S.tr.soldCore || {})[seller.id] || 0) >= 1) continue; // already lost a starter this window
+    if (seller && !seller.ext && !p.tl && sellerImportance(p) >= 2 && rnd() < 0.55) continue; // a star is not for sale most of the time
     const wage = wageDemand(p, t);
     const score = (p.o - (need.cur || lvl)) * 3 - price / Math.max(1, t.budget) * 8 - Math.max(0, p.age - 29) * 1.5 + (p.age <= 23 ? 2 : 0) + rnd() * 2;
     if (score > bestScore) { bestScore = score; best = { p, price, wage }; }
   }
   if (!best) { if (closing && teamCount(t.id) < 3) aiSellSurplus(t); return; }
   const fee = best.p.t ? roundMoney(best.price * rfloat(0.92, 1.15)) : 0;
+  const from = best.p.t, core = from && !best.p.tl && sellerImportance(best.p) >= 1.5;
   executeTransfer(best.p, t.id, fee, { w: best.wage, ct: seasonEndYear() + rint(2, 5) });
+  if (core) { S.tr.soldCore = S.tr.soldCore || {}; S.tr.soldCore[from] = (S.tr.soldCore[from] || 0) + 1; S.tr.reinvest = S.tr.reinvest || {}; S.tr.reinvest[from] = S.date; } // the seller goes after a replacement
   if (squadOf(t.id).length > 30) aiSellSurplus(t);
 }
 // AI clubs also take players on loan: a smaller club borrows a surplus/young player of a bigger one (not a star who would refuse)
@@ -2816,6 +2869,42 @@ function aiLoanDay() {
     }
     if (best) executeTransfer(best, tid, 0, { loanFrom: best.t, until: loanUntil(best.age <= 21 && rnd() < 0.35 ? 2 : 1), w: wageDemand(best, t) });
   }
+}
+// once a month (and when a window opens) every club looks at its squad: spare players go on the transfer list, young
+// ones without minutes on the loan list; a player who became important comes off again
+function aiListPlayers(ids) {
+  for (const tid of ids) {
+    const t = S.teams[tid]; if (!t || t.ext || t.isNat) continue;
+    const sq = squadOf(tid).filter((p) => !p.loan || p.t !== tid).sort(by((p) => p.o, -1));
+    let listed = sq.filter((p) => p.tl || p.ll).length;
+    sq.forEach((p, i) => {
+      if ((p.tl || p.ll) && i < 15 && !p.wantOut) { p.tl = 0; p.ll = 0; listed--; return; }
+      if (listed >= 5 || p.tl || p.ll || (p.joined && S.date - p.joined < 150)) return;
+      if (i >= 21 || (i >= 17 && p.age >= 30) || (p.wantOut && i >= 11)) { if (rnd() < 0.5) { p.tl = 1; listed++; } }
+      else if (i >= 15 && p.age <= 22 && seasonApps(p) < 4 && rnd() < 0.5) { p.ll = 1; listed++; }
+    });
+  }
+  _poolCache = null;
+}
+// clubs with money try to sign someone better than what they have, so the AI squads also get stronger over the years
+function aiAmbition(t) {
+  if (!t || t.ext || t.isNat || isCoachTeam(t.id)) return;
+  const lvl = teamRating(t.id); if (t.budget < 4e6 * moneyFactor()) return;
+  const lu = autoLineup(squadOf(t.id), t.form || '4-3-3'), slots = FORMATIONS[t.form || '4-3-3'];
+  let wi = -1, wo = 99; lu.xi.forEach((pid, i) => { const p = S.players[pid]; const o = p ? effRating(p, slots[i][0]) : 40; if (o < wo) { wo = o; wi = i; } });
+  if (wi < 0) return;
+  const pos = slots[wi][0], arr = (marketPool()[pos] || []);
+  let best = null, bs = -1e9;
+  for (let k = 0; k < 50; k++) {
+    const p = arr[Math.floor(rnd() * arr.length)];
+    if (!p || p.t === t.id || p.o < wo + 3 || p.o > lvl + 8 || p.age > 30 || isCoachTeam(p.t) || (S.pl && p.id === S.pl.pid) || (p.joined && S.date - p.joined < 200)) continue;
+    const price = p.t ? askingPrice(p) : 0; if (price > t.budget * 0.85) continue;
+    const s = (p.o - wo) * 3 - price / Math.max(1, t.budget) * 6 + (p.age <= 24 ? 2 : 0) + rnd() * 2;
+    if (s > bs) { bs = s; best = { p, price }; }
+  }
+  if (!best) return;
+  executeTransfer(best.p, t.id, best.p.t ? roundMoney(best.price * rfloat(0.95, 1.12)) : 0, { w: wageDemand(best.p, t), ct: seasonEndYear() + rint(2, 5) });
+  if (squadOf(t.id).length > 28) aiSellSurplus(t);
 }
 function aiSellSurplus(t, force) {
   const sq = squadOf(t.id).filter((p) => !isCoachTeam(p.t) && !(S.pl && p.id === S.pl.pid) && !(p.joined && S.date - p.joined < 120)).sort(by((p) => p.o + (p.age <= 21 ? 6 : 0)));
@@ -2944,6 +3033,9 @@ function playerWageDemand(p, team, role) {
 }
 function playerContractResponse(p, team, wage, years, role) {
   const demand = playerWageDemand(p, team, role);
+  if (p.t === team.id && p.wantOut && S.date - p.wantOut < 400) return { ok: false, demand, msg: `${p.n} não quer renovar: pediu para sair e quer jogar em outro lugar.` };
+  if (p.t === team.id && (p.mor || 70) < 35) return { ok: false, demand, msg: `${p.n} está insatisfeito e não aceita conversar sobre renovação agora.` };
+  if (p.t === team.id && (p.cnp || 0) >= 10 && p.age >= 22 && wage < demand * 1.3) return { ok: false, demand: roundMoney(demand * 1.3), msg: `${p.n} quase não joga: só renova ganhando bem mais (${fmtMoney(demand * 1.3)}/semana).` };
   if (p.t && p.t !== team.id && teamRating(p.t) - teamRating(team.id) > 10 && wage < demand * 1.6) return { ok: false, demand: roundMoney(demand * 1.6), msg: `${p.n} não quer se transferir para um clube tão menor.` };
   if (p.age >= 32 && years > 2) return { ok: false, demand, msg: `${p.n} prefere um contrato de no máximo 2 anos.` };
   if (wage >= demand) return { ok: true };
@@ -3370,12 +3462,27 @@ function weeklyPlayerMessages() {
   for (const p of sq) {
     if (p.yth) continue;
     const recently = p.msgD && S.date - p.msgD < 75;
+    const out = (p.cnp || 0), rankI = sorted.indexOf(p);
+    if (!recently && p.age <= 23 && rankI >= 14 && out >= 6 && !p.loan && !p.ll && S.date - (S.loanReqD || 0) > 21 && rnd() < 0.45) {
+      S.loanReqD = S.date;
+      p.msgD = S.date;
+      p.mor = clamp((p.mor || 70) - 5, 0, 100);
+      addInbox('player', p.n, 'Quero ser emprestado', `Professor, faz ${out} jogos que não entro. Eu preciso jogar para evoluir: queria ser emprestado para um clube onde eu tenha minutos e voltar melhor.`, { player: p.id, kind: 'loanReq' });
+      continue;
+    }
+    if (!recently && out >= 12 && p.age >= 21 && (p.promise === 0 || (p.mor || 70) < 50) && rnd() < 0.5) {
+      p.msgD = S.date; p.wantOut = S.date;
+      p.mor = clamp((p.mor || 70) - 10, 0, 100);
+      addInbox('player', p.n, 'Quero sair do clube', `Já são ${out} jogos fora. Não vejo futuro aqui: peço para ser negociado ou emprestado. E, do jeito que está, não vou renovar meu contrato.`, { player: p.id, kind: 'leave' });
+      continue;
+    }
     if (!recently && p.o >= cut && p.age >= 20 && (p.cnp || 0) >= 7 && !p.promise && rnd() < 0.5) {
       p.msgD = S.date;
       p.mor = clamp((p.mor || 70) - 8, 0, 100);
       addInbox('player', p.n, 'Quero mais minutos', `Professor, estou há ${p.cnp} jogos sem entrar em campo. Sinto que posso ajudar o time e preciso jogar mais.`, { player: p.id, kind: 'minutes' });
     } else if (!recently && p.mor < 35 && p.o >= cut && rnd() < 0.25) {
       p.msgD = S.date;
+      p.wantOut = S.date;
       addInbox('player', p.n, 'Quero ser negociado', `Não estou feliz no clube. Gostaria que você me colocasse na lista de transferências.`, { player: p.id, kind: 'leave' });
     }
     if (p.promise === 0 && p.promiseD && S.date - p.promiseD > 40) { p.mor = clamp(p.mor - 15, 0, 100); p.promiseD = 0; }
@@ -3389,8 +3496,9 @@ function answerPlayer(msgId, action) {
   if (!p) return 'Jogador não está mais no clube.';
   if (action === 'promise') { p.promise = 4; p.promiseD = S.date; p.mor = clamp(p.mor + 10, 0, 100); return `Você prometeu mais oportunidades para ${p.n}.`; }
   if (action === 'list') { p.tl = 1; p.mor = clamp(p.mor + 6, 0, 100); return `${p.n} foi colocado na lista de transferências.`; }
+  if (action === 'loan') { p.ll = 1; p.mor = clamp(p.mor + 8, 0, 100); return `${p.n} foi colocado na lista de empréstimos.`; }
   if (action === 'convince') {
-    if (rnd() < 0.5) { p.mor = clamp(p.mor + 18, 0, 100); return `${p.n} aceitou ficar e está mais motivado.`; }
+    if (rnd() < 0.5) { p.mor = clamp(p.mor + 18, 0, 100); p.wantOut = 0; return `${p.n} aceitou ficar e está mais motivado.`; }
     p.mor = clamp(p.mor - 8, 0, 100); return `${p.n} não ficou convencido.`;
   }
   p.mor = clamp(p.mor - 10, 0, 100);
@@ -3409,7 +3517,7 @@ function dailyEvents() {
     if (S.coach.unemployed && rnd() < 0.6) { S.jobs = generateJobs(6); jobOfferMessage(); }
     scoutingWeek();
   }
-  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); academyMonth(); }
+  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); academyMonth(); }
   awardsDaily(); fifaDaily();
   if (t.d === 1 && t.m === 1) contractReminders();
   if (t.m === 6 && t.d === 3 && S.mode === 'normal') createSuperMundial(t.y);
@@ -3430,7 +3538,7 @@ function dailyEvents() {
 function fastDailyEvents() {
   aiTransferDay(true);
   const t = ymd(S.date);
-  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); academyMonth(); }
+  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); academyMonth(); }
   awardsDaily(); fifaDaily();
   if (t.w === 1) { weeklyLoans(); freeAgentWeek(); }
   if (t.m === 6 && t.d === 3 && S.mode === 'normal') createSuperMundial(t.y);
@@ -3581,12 +3689,13 @@ function closeSeasonEnd(choice) {
 // first of each month: gate receipts and TV money for the user's club (the season budget only falls with signings
 // and wage raises, now it also earns)
 function clubFinanceMonth() {
+  if (S.presim) return;
   if (!S.user || !S.user.team || S.coach.unemployed || S.pl || S.mode === 'national') return;
   const t = S.teams[S.user.team];
   if (!t || t.isNat) return;
   if (!S.finIn || S.finIn.team !== t.id) S.finIn = { team: t.id, gate: 0, prize: 0 };
   const fanK = typeof S.fans === 'object' && S.fans && S.fans.mood != null ? clamp(0.8 + S.fans.mood / 250, 0.8, 1.2) : 1;
-  const inc = roundMoney(sponsBase(t) * 0.014 * fanK * (t.c === 'BRA' ? 1.25 : 1));
+  const inc = roundMoney(sponsBase(t) * 0.014 * fanK * (t.c === 'BRA' ? (braTop(t) ? 1.0 : 0.6) : 1));
   t.budget += inc; S.finIn.gate += inc;
 }
 // prize money for the user's club when it wins (or reaches the final of) a competition
@@ -3595,7 +3704,7 @@ function clubPrize(c, entry) {
   const uid = S.user.team, t = S.teams[uid];
   if (!t || t.isNat || (entry.ch !== uid && entry.ru !== uid)) return;
   const big = ['UCL', 'LIB', 'MUN'].includes(c.key) ? 0.3 : ['UEL', 'SULA', 'UECL'].includes(c.key) ? 0.16 : c.kind === 'league' ? (c.tier > 1 || c.second ? 0.05 : 0.14) : c.kind === 'cup' ? 0.08 : 0.03;
-  const v = roundMoney(sponsBase(t) * big * (entry.ch === uid ? 1 : 0.45) * (t.c === 'BRA' ? 1.2 : 1));
+  const v = roundMoney(sponsBase(t) * big * (entry.ch === uid ? 1 : 0.45));
   if (v <= 0) return;
   t.budget += v;
   if (!S.finIn || S.finIn.team !== t.id) S.finIn = { team: t.id, gate: 0, prize: 0 };
@@ -4204,7 +4313,7 @@ async function loadSaveData(key) {
 function adoptState(obj) {
   S = obj;
   RNG.seed(S.rng || 1);
-  cutBraBudgets();
+  cutBraBudgets(); initDebts();
   purgeWomen2026(); // careers saved before the 2026 database fix
   try { migrateExtraNations(); } catch (e) { console.error('nations', e); }
   if (S.flags && !S.flags.potV2) { // higher ceiling for the young talents of older careers (once)
@@ -6105,7 +6214,7 @@ function sponsBase(t) {
   const base = [3e6, 8e6, 20e6, 45e6, 90e6, 160e6, 240e6][fin] * moneyFactor();
   const r = typeof teamRating === 'function' ? teamRating(t.id) : 65;
   // Brazilian and Argentinian clubs: huge fan bases, the brands pay above what the club's budget would suggest
-  const mk = t.c === 'BRA' ? 1.45 : t.c === 'ARG' ? 1.2 : 1;
+  const mk = t.c === 'BRA' ? (braTop(t) ? 1.42 : (t.fin || 2) >= 3 ? 1.0 : 0.85) : t.c === 'ARG' ? 1.1 : 1;
   return base * mk * clamp(0.8 + (r - 65) / 60, 0.7, 1.4);
 }
 function sponsGenOffers(slot) {
@@ -6125,7 +6234,7 @@ function sponsGenOffers(slot) {
     const yrs = rint(1, 5);
     let per = sponsBase(t) * (slot === 'shirt' ? 0.16 : spIsSec(slot) ? 0.045 : 0.12) * rfloat(0.85, 1.25) * (perk === 'cash' ? 1.2 : 0.92); // the smaller shirt sponsors pay about 30% of the master
     per = roundMoney(per);
-    const o = { id: nextId('sp'), slot, b, yrs, perYear: per, signing: roundMoney(per * 0.12 * yrs) };
+    const o = { id: nextId('sp'), slot, b, yrs, perYear: per, signing: roundMoney(per * (t.c === 'BRA' ? 0.05 : 0.1) * yrs) };
     if (slot === 'std') o.fmt = rint(0, SP_STD_FMT.length - 1);
     else if (slot === 'shirt') o.winBonus = roundMoney(per * 0.012 * (perk === 'bonus' ? 3 : 1));
     out.push(o);
@@ -6177,7 +6286,7 @@ function sponsBreak(slot) {
 }
 // first of each month: installments, expiries, the media sponsor's morale boost
 function sponsMonth() {
-  if (!sponsAvailable()) return;
+  if (!sponsAvailable() || S.presim) return;
   const s = sponsInit(), t = S.teams[s.team];
   if (!t) return;
   for (const slot of SP_SLOTS) {
@@ -6189,7 +6298,7 @@ function sponsMonth() {
       s[slot] = null; s.offers[slot] = sponsGenOffers(slot);
       continue;
     }
-    const pay = Math.round(c.perYear / 12);
+    const pay = Math.round(c.perYear / 12 * braCashShare(t)); // in Brazil most of it pays wages, costs and debts first
     t.budget += pay; s.total += pay;
   }
   if (s.shirt && SP_BRANDS[s.shirt.b][3] === 'media') for (const p of squadOf(t.id)) p.mor = clamp((p.mor || 70) + 3, 5, 100);
@@ -6365,7 +6474,7 @@ function sponsPreload(s, t) {
   const d = CLUB_DEALS.get(t); if (!d) return;
   const y0 = yearOf(S.date), yrsTo = (end) => Math.max(1, (end || y0 + 2) - y0 + 1);
   if (d.sp >= 0 && !s.shirt) { const yrs = yrsTo(d.end), per = roundMoney(sponsBase(t) * 0.16 * (SP_BRANDS[d.sp][3] === 'cash' ? 1.2 : 0.92)); s.shirt = { b: d.sp, yrs, perYear: per, start: S.date, end: S.date + Math.round(yrs * 365), signing: 0, winBonus: roundMoney(per * 0.012), real: 1 }; }
-  if (d.sup >= 0 && !s.kit) { const yrs = yrsTo(d.end), pr = SP_SUPS[d.sup].pr, per = roundMoney(sponsBase(t) * 0.14 * [0, 0.8, 1.1, 1.5][pr]); s.kit = { b: d.sup, yrs, perYear: per, start: S.date, end: S.date + Math.round(yrs * 365), signing: 0, real: 1 }; }
+  if (d.sup >= 0 && !s.kit) { const yrs = yrsTo(d.end), pr = SP_SUPS[d.sup].pr, per = roundMoney(sponsBase(t) * 0.14 * [0, 0.8, 1.1, 1.5][pr] * (t.c === 'BRA' ? 0.6 : 1)); s.kit = { b: d.sup, yrs, perYear: per, start: S.date, end: S.date + Math.round(yrs * 365), signing: 0, real: 1 }; }
 }
 const SP_SUP_PERK = { 3: 'Marca de ponta: +2 de moral para o elenco todo mês.', 2: 'Linha profissional: contrato estável e luvas altas.', 1: 'Marca modesta: paga menos, mas aceita contratos longos.' };
 // "logo models": how a sponsor / supplier mark is laid out on the shirt
@@ -6388,8 +6497,8 @@ function supGenOffers(t) {
     if (used.has(b)) break;
     used.add(b);
     const pr = SP_SUPS[b].pr, yrs = pr === 1 ? rint(2, 5) : rint(1, 5);
-    const per = roundMoney(sponsBase(t) * 0.14 * [0, 0.8, 1.1, 1.5][pr] * rfloat(0.85, 1.25));
-    out.push({ id: nextId('sp'), slot: 'kit', b, yrs, perYear: per, signing: roundMoney(per * 0.1 * yrs * (pr === 2 ? 1.3 : 1)) });
+    const per = roundMoney(sponsBase(t) * 0.14 * [0, 0.8, 1.1, 1.5][pr] * rfloat(0.85, 1.25) * (t.c === 'BRA' ? 0.6 : 1));
+    out.push({ id: nextId('sp'), slot: 'kit', b, yrs, perYear: per, signing: roundMoney(per * (t.c === 'BRA' ? 0.05 : 0.1) * yrs * (pr === 2 ? 1.3 : 1)) });
   }
   return out;
 }
@@ -6702,15 +6811,27 @@ const MENTS = [[-2, 'Muito defensiva'], [-1, 'Defensiva'], [0, 'Equilibrada'], [
 // own: change of the team's own chances; opp: change of the opponent's chances; poss: possession points
 const STYLES = {
   bal: { n: 'Equilibrado', d: 'Sem ênfase.', own: 0, opp: 0, poss: 0 },
-  press: { n: 'Pressão alta', d: 'Marca no campo do rival e retoma a bola rápido.', own: 0.05, opp: -0.04, poss: 2 },
-  counter: { n: 'Contra-ataque', d: 'Recua, espera e sai em velocidade.', own: 0.045, opp: -0.025, poss: -3 },
-  poss: { n: 'Posse de bola', d: 'Toques curtos e paciência para controlar o jogo.', own: 0.02, opp: -0.06, poss: 5 },
-  wings: { n: 'Jogo pelas pontas', d: 'Alarga o time e cruza muito.', own: 0.05, opp: 0, poss: 0 },
-  long: { n: 'Bola longa', d: 'Ligação direta, lançamentos para o ataque.', own: 0.03, opp: 0.02, poss: -3 },
+  press: { n: 'Pressão alta', d: 'Marca no campo do rival e retoma a bola rápido (mas deixa espaço nas costas). Forte contra posse de bola.', own: 0.035, opp: 0.02, poss: 2 },
+  counter: { n: 'Contra-ataque', d: 'Recua, espera e sai em velocidade. Forte contra pressão alta e posse de bola.', own: 0.0, opp: -0.025, poss: -3 },
+  poss: { n: 'Posse de bola', d: 'Toques curtos e paciência para controlar o jogo. Forte contra bola longa e jogo pelas pontas.', own: -0.01, opp: -0.035, poss: 5 },
+  wings: { n: 'Jogo pelas pontas', d: 'Alarga o time e cruza muito. Forte contra o contra-ataque.', own: 0.03, opp: 0.012, poss: 0 },
+  long: { n: 'Bola longa', d: 'Ligação direta, lançamentos para o ataque. Forte contra pressão alta.', own: 0.015, opp: 0.0, poss: -3 },
 };
+// no style is simply better: each one beats some and loses to others (own chances +/- when it meets that style)
+const STYLE_VS = { counter: { press: 0.05, poss: 0.04 }, press: { poss: 0.04, bal: 0.01 }, poss: { long: 0.04, wings: 0.03 }, wings: { counter: 0.04 }, long: { press: 0.045 } };
 const STYLE_KEYS = Object.keys(STYLES);
 function mentLabel(v) { return (MENTS.find((x) => x[0] === v) || MENTS[2])[1]; }
 // the computer's clubs have a style too (stable per club)
+// against the user's club a clever coach sometimes picks the style that beats the user's
+function aiStyleVs(t, m) {
+  const base = aiStyle(t), opp = m && (m.h === t.id ? m.a : m.h);
+  if (!opp || !isCoachTeam(opp) || teamRating(t.id) < 66) return base;
+  if (((t.id * 31 + (m.d || 0)) % 100) / 100 > 0.35) return base;
+  const us = S.teams[opp] && S.teams[opp].sty || 'bal';
+  let best = base, bv = (STYLE_VS[base] || {})[us] || 0;
+  for (const k in STYLE_VS) { const v = STYLE_VS[k][us] || 0; if (v > bv) { bv = v; best = k; } }
+  return best;
+}
 function aiStyle(t) {
   const h = (t.id * 2654435761) >>> 0;
   const r = h % 10;
@@ -6742,12 +6863,14 @@ function instrFx(side) {
   const ti = side.ti || {}, out = { own: 0, opp: 0, poss: 0 };
   const d = ti.depth || 0, w = ti.width || 0, bx = ti.box || 0, pr = ti.press || 0, bu = ti.build || 0;
   out.own += 0.012 * d + 0.006 * Math.max(0, w) + 0.014 * bx + 0.01 * pr + (bu > 0 ? 0.012 * bu : 0);
-  out.opp += 0.012 * d + 0.01 * bx - 0.014 * pr + (bu < 0 ? -0.008 * -bu : 0.004 * bu);
+  out.opp += 0.012 * d + 0.01 * bx + 0.005 * pr + (bu < 0 ? -0.008 * -bu : 0.004 * bu);
   out.poss += 1 * d + 0.5 * w + 0.8 * pr - 1.5 * bu;
   const on = side.on || side.xi || [];
   for (const pid of on) { const fx = ROLE_FX[side.pi && side.pi[pid]]; if (fx) { out.own += fx[0]; out.opp += fx[1]; out.poss += fx[2]; } }
   if (side.sp && side.sp.cap && on.includes(side.sp.cap)) { out.own += 0.01; out.opp -= 0.01; } // the captain on the pitch
-  out.own = clamp(out.own, -0.12, 0.14); out.opp = clamp(out.opp, -0.12, 0.14); out.poss = clamp(out.poss, -8, 8);
+  out.own = clamp(out.own, -0.1, 0.1); out.opp = clamp(out.opp, -0.1, 0.1); out.poss = clamp(out.poss, -8, 8);
+  // instructions shape the game, they do not hand out free goals: the net gain is capped
+  const net = out.own - out.opp; if (net > 0.04) { const k = (net - 0.04) / 2; out.own -= k; out.opp += k; }
   return out;
 }
 const sideStyle = (side) => {
@@ -7066,6 +7189,13 @@ function awardsOnComp(c, entry) {
   const body = `${nm.best}: ${rec.best.n} (${teamName(rec.best.t)}, nota média ${rec.best.v.toFixed(2)}).${rec.top ? ` ${nm.top}: ${rec.top.n} (${teamName(rec.top.t)}), ${rec.top.v} gols.` : ''}${rec.young ? ` Revelação: ${rec.young.n} (${teamName(rec.young.t)}).` : ''}\n\n${nm.xi}: ${xi.map(line).join('; ')}.` +
     (topClub && cnt[topClub] >= 3 ? `\n\n${TA(+topClub)} é quem mais emplacou nomes: ${cnt[topClub]}.` : '') +
     (uid && !S.coach.unemployed ? (mine.length ? `\n\n${TA(uid)} teve ${mine.length} ${mine.length > 1 ? 'jogadores' : 'jogador'} na seleção: ${mine.map((x) => x.n).join(', ')}.` : (c.teams || []).includes(uid) ? `\n\nNenhum jogador ${tA(uid, 'do')} entrou na seleção.` : '') : '');
+  if (c.key === 'BRA' && !c.tier && !c.second) {
+    const it = [{ award: 'bo', label: `Bola de Ouro do Brasileirão ${c.season}`, pid: rec.best.id, team: rec.best.t, n: rec.best.n, line: `Craque do campeonato · nota média ${rec.best.v.toFixed(2)}` }];
+    if (rec.top && rec.top.t) it.push({ award: 'prata', label: `Bola de Prata de artilheiro ${c.season}`, pid: rec.top.id, team: rec.top.t, n: rec.top.n, line: `Artilheiro do Brasileirão · ${rec.top.v} gols` });
+    if (rec.young && rec.young.t) it.push({ award: 'prata', label: `Revelação do Brasileirão ${c.season}`, pid: rec.young.id, team: rec.young.t, n: rec.young.n, line: 'O melhor jovem do campeonato' });
+    const uidB = S.user && S.user.team; xi.filter((x) => x.t === uidB && x.id !== rec.best.id).slice(0, 2).forEach((x) => it.push({ award: 'prata', label: `Bola de Prata ${c.season} · ${POS_PT[x.p] || x.slot}`, pid: x.id, team: x.t, n: x.n, line: 'Na seleção do campeonato' }));
+    (S.awPend = S.awPend || []).push({ d: onOrAfter(S.date + 1, 1), show: { title: `Prêmio Bola de Prata ${c.season}`, sub: 'A festa dos melhores do Brasileirão · São Paulo', theme: { a: '#0f6f6a', b: '#03100f', acc: '#dff7ff' }, items: it.filter((x) => x.team && S.teams[x.team]) } });
+  }
   addNews(c.key === 'BRA' ? `Bola de Prata ${c.season}: ${rec.best.n} é o craque do Brasileirão` : `${nm.xi} ${c.season}: ${rec.best.n} é o craque`, body, 'premio', uniq(xi.map((x) => x.t).filter(Boolean)), { cat: 'Prêmios', hot: !!mine.length, aw: rec.cid });
   if (uid && !S.coach.unemployed) {
     const hits = [];
@@ -7085,7 +7215,9 @@ function awardsDaily() {
   if (S.presim) return;
   const t = ymd(S.date);
   if (!S.awFrom) S.awFrom = S.date;
-  if (t.m !== 10 || t.d !== 27) return;
+  // ceremonies scheduled after a league ends (Bola de Prata: the Monday after the last round)
+  if (S.awPend && S.awPend.length) { const due = S.awPend.filter((x) => x.d <= S.date); if (due.length) { S.awPend = S.awPend.filter((x) => x.d > S.date); (S.awShows = S.awShows || []).push(...due.map((x) => x.show)); } }
+  if (S.date !== onOrAfter(dayOf(t.y, 9, 20), 1)) return; // Ballon d'Or night: a Monday in late September (2025: 22/09, Paris)
   if (S.date - S.awFrom < 240) { awReset(); return; } // the first months of the game: not a full season yet
   awardsCeremony(t.y);
   awReset();
@@ -7101,15 +7233,27 @@ function awardsCeremony(y) {
   const kopa = ranked.filter((x) => x.p.age <= 21).slice(0, 5).map(snap);
   const shoeL = cand.filter((p) => p.aw.sh > 0).sort((a, b) => b.aw.sh - a.aw.sh || b.aw.shg - a.aw.shg).slice(0, 5).map((p) => ({ ...awSnap(p, p.aw.shg), pts: p.aw.sh }));
   const topG = cand.slice().sort((a, b) => b.aw.gr - a.aw.gr).slice(0, 5).map((p) => awSnap(p, p.aw.gr));
+  const yashin = ranked.filter((x) => x.p.p === 'GK').slice(0, 3).map(snap);
   const cl = S.awc || {};
   const clubBy = (conf) => Object.keys(cl).map(Number).filter((id) => S.teams[id] && !S.teams[id].isNat && (!conf || (S.nations[S.teams[id].c] || {}).conf === conf)).sort((a, b) => cl[b] - cl[a] || teamRating(b) - teamRating(a))[0] || 0;
   const clubs = { eu: clubBy('UEFA'), sa: clubBy('CONMEBOL'), w: clubBy(null) };
-  const rec = { y, bo, kopa, shoe: shoeL, topG, clubs };
+  const rec = { y, bo, kopa, shoe: shoeL, topG, yashin, clubs };
   A.years.unshift(rec);
   if (A.years.length > 30) A.years.length = 30;
   if (bo[0]) awHon(S.players[bo[0].id], `Bola de Ouro ${y}`);
   if (kopa[0]) awHon(S.players[kopa[0].id], `Troféu Kopa ${y}`);
   if (shoeL[0]) awHon(S.players[shoeL[0].id], `Chuteira de Ouro ${y} (${shoeL[0].v} gols)`);
+  if (topG[0]) awHon(S.players[topG[0].id], `Troféu Gerd Müller ${y} (${topG[0].v} gols)`);
+  if (yashin[0]) awHon(S.players[yashin[0].id], `Troféu Yashin ${y}`);
+  // the night itself, on stage
+  const tm = (x) => (x && x.t && S.teams[x.t] ? x.t : 0);
+  const items = [
+    bo[0] && tm(bo[0]) && { award: 'bo', label: `Bola de Ouro ${y}`, pid: bo[0].id, team: bo[0].t, n: bo[0].n, line: `Melhor jogador do mundo · ${bo[1] ? `2º ${bo[1].n}, 3º ${bo[2] ? bo[2].n : '—'}` : ''}` },
+    topG[0] && tm(topG[0]) && { award: 'gm', label: `Troféu Gerd Müller ${y}`, pid: topG[0].id, team: topG[0].t, n: topG[0].n, line: `Artilheiro da temporada · ${topG[0].v} gols` },
+    yashin[0] && tm(yashin[0]) && { award: 'yashin', label: `Troféu Yashin ${y}`, pid: yashin[0].id, team: yashin[0].t, n: yashin[0].n, line: 'Melhor goleiro do mundo' },
+    kopa[0] && tm(kopa[0]) && { award: 'kopa', label: `Troféu Kopa ${y}`, pid: kopa[0].id, team: kopa[0].t, n: kopa[0].n, line: 'Melhor jogador jovem (até 21 anos)' },
+  ].filter(Boolean);
+  if (items.length) (S.awShows = S.awShows || []).push({ title: `Bola de Ouro ${y}`, sub: 'Théâtre du Châtelet, Paris', theme: { a: '#8a6a17', b: '#060504', acc: '#ffd76a' }, items });
   const tn = (id) => (id ? teamName(id) : '—');
   const body = `Bola de Ouro ${y}: 1º ${bo[0].n} (${tn(bo[0].t)}), 2º ${bo[1] ? bo[1].n : '—'}, 3º ${bo[2] ? bo[2].n : '—'}. ` +
     `Top 10: ${bo.map((x, i) => `${i + 1}. ${x.n}`).join(', ')}.\n\n` +
@@ -7868,6 +8012,26 @@ async function imageFileToCrest(file) {
     return cv.toDataURL('image/png');
   } finally { URL.revokeObjectURL(url); }
 }
+// each competition has its own look (colours inspired by the real identities; no real logos): used on the Central card,
+// the calendar, the fixture lists and the match screen
+const COMP_THEME = {
+  BRA: { a: '#0c8a45', b: '#032417', acc: '#ffd400', tag: 'BRASILEIRÃO' }, LIB: { a: '#b8902f', b: '#0a0a0a', acc: '#f3d68a', tag: 'LIBERTADORES' }, PLIB: { a: '#9c7b2a', b: '#0a0a0a', acc: '#f3d68a', tag: 'PRÉ-LIBERTADORES' },
+  SULA: { a: '#1769d6', b: '#061a42', acc: '#8fd8ff', tag: 'SUL-AMERICANA' }, CUPBRA: { a: '#1f4aa8', b: '#08122e', acc: '#f5c542', tag: 'COPA DO BRASIL' },
+  ESTSP: { a: '#d0112b', b: '#1b0307', acc: '#ffffff', tag: 'PAULISTÃO' }, ESTRJ: { a: '#e65b0a', b: '#1f0b02', acc: '#ffe3c2', tag: 'CARIOCA' }, ESTMG: { a: '#1b3f8b', b: '#050f24', acc: '#ffd34d', tag: 'MINEIRO' }, ESTRS: { a: '#0e7a3b', b: '#031d0e', acc: '#ffd400', tag: 'GAÚCHO' },
+  UCL: { a: '#0c2c96', b: '#020823', acc: '#c9d6ff', tag: 'CHAMPIONS' }, UCLQ: { a: '#0c2c96', b: '#020823', acc: '#c9d6ff', tag: 'CHAMPIONS' }, UEL: { a: '#ef6a1e', b: '#1d0b02', acc: '#ffd2b5', tag: 'EUROPA LEAGUE' }, UECL: { a: '#17a34a', b: '#03190b', acc: '#c4ff5a', tag: 'CONFERENCE' }, UECLQ: { a: '#17a34a', b: '#03190b', acc: '#c4ff5a', tag: 'CONFERENCE' },
+  MUN: { a: '#a07d24', b: '#0b0905', acc: '#ffd76a', tag: 'MUNDIAL' }, SMUN: { a: '#a07d24', b: '#0b0905', acc: '#ffd76a', tag: 'SUPERMUNDIAL' }, WC: { a: '#8a1538', b: '#1d040c', acc: '#e9c87e', tag: 'COPA DO MUNDO' }, COPA: { a: '#0096c7', b: '#021d29', acc: '#ffd34d', tag: 'COPA AMÉRICA' }, EURO: { a: '#143cdb', b: '#040c33', acc: '#9fb4ff', tag: 'EUROCOPA' },
+  ENG: { a: '#3d195b', b: '#12061d', acc: '#04f5ff', tag: 'PREMIER' }, ESP: { a: '#e3311f', b: '#250604', acc: '#ffd400', tag: 'LALIGA' }, GER: { a: '#d20515', b: '#1c0203', acc: '#ffffff', tag: 'BUNDESLIGA' }, ITA: { a: '#0a86c9', b: '#021a27', acc: '#c8f1ff', tag: 'SERIE A' }, FRA: { a: '#13285a', b: '#03060f', acc: '#d7f205', tag: 'LIGUE 1' },
+  ARG: { a: '#4f8fca', b: '#08182a', acc: '#ffffff', tag: 'LIGA ARGENTINA' }, POR: { a: '#0a8fc4', b: '#02161f', acc: '#ffffff', tag: 'LIGA PORTUGAL' }, NED: { a: '#ff7a00', b: '#211002', acc: '#ffffff', tag: 'EREDIVISIE' },
+  FRIEND: { a: '#4b5563', b: '#0d1117', acc: '#d1d5db', tag: 'AMISTOSO' }, COPINHA: { a: '#e0a100', b: '#1f1600', acc: '#ffffff', tag: 'COPINHA' }, YOUTH: { a: '#2fbf71', b: '#06180e', acc: '#ffffff', tag: 'BASE' },
+};
+function compTheme(c) {
+  const key = (c && c.key) || '';
+  let t = COMP_THEME[key] || COMP_THEME[key.replace(/\d+$/, '')];
+  if (!t && key.startsWith('CUP')) t = COMP_THEME[key] || null;
+  if (!t) { const col = COMP_LOGO[key] || COMP_LOGO[key.replace(/\d+$/, '')] || (key.startsWith('CUP') ? COMP_LOGO.CUP : key.startsWith('UL') ? COMP_LOGO[key] || COMP_LOGO.UL1 : '#3b4a52'); t = { a: col, b: shadeHex(col, -0.82), acc: lum(col) > 0.6 ? '#111' : '#ffffff' }; }
+  return Object.assign({ tag: ((c && (c.short || c.name)) || '').toUpperCase() }, t);
+}
+function compVars(c) { const t = compTheme(c); return `--ct-a:${t.a};--ct-b:${t.b};--ct-acc:${t.acc}`; }
 function compBadge(c, size = 26) {
   if (!c) return '';
   const key = c.key || '';
@@ -8098,6 +8262,9 @@ function viewUISettings() {
       ${setRow('Posição dos botões', 'Arraste os botões durante a partida: Pausa → Mover botões da tela', '<span class="muted" style="font-size:13px">na partida</span>')}
       <div class="set-h">Som e replays</div>
       ${setRow('Sons da partida', 'Torcida, apito e chutes', setSwitch('g', 'sound', G.sound !== false))}
+      ${setRow('Música nos menus', 'Trilhas próprias do jogo, criadas na hora (sem direitos autorais). Para quando a partida começa.', setSeg('u', 'music', 's', MUSIC_STYLES, UIPREF.music || 'off'))}
+      ${setRow('Volume da música', '', setSeg('u', 'musicVol', 'n', [['0.25', 'Baixo'], ['0.5', 'Médio'], ['0.85', 'Alto']], UIPREF.musicVol != null ? UIPREF.musicVol : 0.5))}
+      ${setRow('Torcida cantando', 'Nos jogos em casa, a organizada do clube canta com bateria', setSwitch('g', 'chants', G.chants !== false))}
       ${setRow('Replays dos gols', 'Mostra o replay depois de cada gol', setSwitch('g', 'replay', G.replay !== false))}`;
   } else if (tab === 'career') {
     body = `<div class="set-h">Escalação</div>
@@ -8140,10 +8307,123 @@ function viewUISettings() {
 }
 act('openUISettings', () => { if (!UI.setTab) UI.setTab = 'look'; openModal(() => viewUISettings(), { size: 'wide' }); });
 act('setTab', (el) => { UI.setTab = el.dataset.t; refreshModal(); });
+// ---------- menu music: original tracks generated live in the browser (no recordings, nothing copyrighted), several styles or off
+const MUSIC_STYLES = [['off', 'Sem música'], ['lofi', 'Lo-fi'], ['bossa', 'Bossa / samba'], ['synth', 'Eletrônica'], ['epic', 'Épica']];
+const MUS = { ctx: null, out: null, style: null, timer: 0, step: 0, next: 0, bar: 0, seed: 1, noise: null, playing: false };
+function musPref() { return UIPREF.music || 'off'; }
+function musVol() { return UIPREF.musicVol != null ? UIPREF.musicVol : 0.5; }
+function musShouldPlay() {
+  if (musPref() === 'off' || document.hidden) return false;
+  if (document.querySelector('.g2d')) return false; // a match is on: the stadium takes over
+  return true;
+}
+function musInit() {
+  if (MUS.ctx) return true;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+    const c = MUS.ctx = new AC();
+    MUS.out = c.createGain(); MUS.out.gain.value = 0;
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
+    // a little room: a short feedback delay as reverb
+    const dl = c.createDelay(); dl.delayTime.value = 0.23; const fb = c.createGain(); fb.gain.value = 0.28; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+    MUS.bus = c.createGain(); MUS.bus.connect(comp); MUS.bus.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(comp);
+    comp.connect(MUS.out); MUS.out.connect(c.destination);
+    const len = c.sampleRate; const buf = c.createBuffer(1, len, c.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; MUS.noise = buf;
+    return true;
+  } catch (e) { MUS.ctx = null; return false; }
+}
+// tiny instruments
+function musNote(t, f, dur, o) {
+  const c = MUS.ctx, g = c.createGain(), osc = c.createOscillator(); osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t);
+  if (o.det) osc.detune.value = o.det;
+  let node = osc;
+  if (o.lp) { const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.setValueAtTime(o.lp, t); if (o.lpEnv) fl.frequency.exponentialRampToValueAtTime(Math.max(80, o.lp * o.lpEnv), t + dur); fl.Q.value = o.q || 0.7; osc.connect(fl); node = fl; }
+  const a = o.a || 0.01, v = o.v || 0.1;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + a);
+  if (o.sus) { g.gain.setValueAtTime(v, t + dur - (o.r || 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); } else g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  node.connect(g); g.connect(MUS.bus); osc.start(t); osc.stop(t + dur + 0.05);
+}
+function musDrum(t, kind, v = 1) {
+  const c = MUS.ctx;
+  if (kind === 'kick' || kind === 'surdo') {
+    const o = c.createOscillator(), g = c.createGain(); o.type = 'sine';
+    const f0 = kind === 'surdo' ? 95 : 140, f1 = kind === 'surdo' ? 52 : 45;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + 0.12);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * v, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'surdo' ? 0.45 : 0.28));
+    o.connect(g); g.connect(MUS.bus); o.start(t); o.stop(t + 0.5); return;
+  }
+  const s = c.createBufferSource(); s.buffer = MUS.noise; const f = c.createBiquadFilter(), g = c.createGain();
+  const cfg = { snare: ['bandpass', 1800, 0.18, 0.22], hat: ['highpass', 7000, 0.05, 0.07], shaker: ['highpass', 5200, 0.07, 0.05], clap: ['bandpass', 1300, 0.12, 0.2], rim: ['bandpass', 3200, 0.03, 0.15], vinyl: ['highpass', 3000, 0.02, 0.012] }[kind];
+  f.type = cfg[0]; f.frequency.value = cfg[1]; g.gain.setValueAtTime(cfg[3] * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + cfg[2]);
+  s.connect(f); f.connect(g); g.connect(MUS.bus); s.start(t, Math.random() * 0.5); s.stop(t + cfg[2] + 0.02);
+}
+const MUS_SONGS = {
+  // chords as semitone sets over a root (A3 = 220 Hz), 4 bars each
+  lofi: { bpm: 76, swing: 0.16, prog: [[2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [0, [0, 4, 7, 11]], [9, [0, 3, 7, 10]]] },
+  bossa: { bpm: 98, swing: 0, prog: [[0, [0, 4, 7, 11]], [2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [5, [0, 4, 7, 11]]] },
+  synth: { bpm: 118, swing: 0, prog: [[9, [0, 3, 7]], [5, [0, 4, 7]], [0, [0, 4, 7]], [7, [0, 4, 7]]] },
+  epic: { bpm: 68, swing: 0, prog: [[9, [0, 3, 7]], [5, [0, 4, 7]], [0, [0, 4, 7]], [7, [0, 4, 7]]] },
+};
+const hz = (semi) => 220 * Math.pow(2, semi / 12);
+function musRnd() { MUS.seed = (MUS.seed * 1664525 + 1013904223) >>> 0; return MUS.seed / 4294967296; }
+function musStep(style, t, step) {
+  const S2 = MUS_SONGS[style], bar = Math.floor(step / 16) % 4, k = step % 16, [root, ch] = S2.prog[bar];
+  const beat = 60 / S2.bpm, six = beat / 4;
+  const melodyScale = style === 'synth' || style === 'epic' ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 7, 9];
+  if (style === 'lofi') {
+    if (k === 0) ch.forEach((s, i) => musNote(t + i * 0.012, hz(root + s - 12), beat * 3.8, { type: 'triangle', v: 0.045, a: 0.02, sus: 1, r: 0.6, lp: 1600 }));
+    if (k === 0 || k === 10) musDrum(t, 'kick', 0.8); if (k === 4 || k === 12) musDrum(t, 'snare', 0.55); if (k % 2 === 0) musDrum(t, 'hat', 0.5); musDrum(t, 'vinyl', 1);
+    if (k === 0) musNote(t, hz(root - 24), beat * 1.6, { type: 'sine', v: 0.16, a: 0.01 }); if (k === 8) musNote(t, hz(root - 24 + 7), beat * 1.2, { type: 'sine', v: 0.13 });
+    if ((k === 2 || k === 7 || k === 11) && musRnd() < 0.55) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), beat * 0.9, { type: 'sine', v: 0.05, a: 0.01 });
+  } else if (style === 'bossa') {
+    const comp = [0, 3, 6, 10, 12]; if (comp.includes(k)) ch.forEach((s, i) => musNote(t + i * 0.008, hz(root + s - 12), six * 1.6, { type: 'triangle', v: 0.05, a: 0.003, lp: 2600, lpEnv: 0.4 }));
+    if (k === 0) musNote(t, hz(root - 24), beat * 1.4, { type: 'sine', v: 0.17 }); if (k === 6) musNote(t, hz(root - 24 + 7), beat * 0.8, { type: 'sine', v: 0.14 }); if (k === 8) musNote(t, hz(root - 24 + 7), beat * 1.2, { type: 'sine', v: 0.15 });
+    if (k === 0 || k === 8) musDrum(t, 'surdo', 0.6); if ([3, 6, 10, 13].includes(k)) musDrum(t, 'rim', 0.6); musDrum(t, 'shaker', k % 2 ? 0.35 : 0.6);
+    if ((k === 0 || k === 4 || k === 9) && musRnd() < 0.6) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), beat * 1.1, { type: 'sine', v: 0.045, a: 0.02 });
+  } else if (style === 'synth') {
+    if (k === 0) ch.forEach((s, i) => musNote(t, hz(root + s - 12), beat * 4, { type: 'sawtooth', v: 0.022, a: 0.3, sus: 1, r: 0.5, lp: 1400, det: (i - 1) * 8 }));
+    if (k % 4 === 0) musDrum(t, 'kick', 0.9); if (k === 4 || k === 12) musDrum(t, 'clap', 0.6); if (k % 4 === 2) musDrum(t, 'hat', 0.7);
+    if (k % 2 === 0) musNote(t, hz(root - 24 + (k % 4 === 2 ? 12 : 0)), six * 1.6, { type: 'square', v: 0.05, lp: 700, lpEnv: 0.5 });
+    musNote(t, hz(root + ch[k % ch.length] + (k % 8 >= 4 ? 12 : 0)), six * 0.9, { type: 'square', v: 0.018, lp: 3200, lpEnv: 0.3 });
+  } else if (style === 'epic') {
+    if (k === 0) { ch.forEach((s, i) => { musNote(t, hz(root + s - 12), beat * 4, { type: 'sawtooth', v: 0.025, a: 0.5, sus: 1, r: 0.8, lp: 1100, det: -6 }); musNote(t, hz(root + s), beat * 4, { type: 'sawtooth', v: 0.015, a: 0.7, sus: 1, r: 0.8, lp: 1500, det: 7 }); }); musNote(t, hz(root - 24), beat * 4, { type: 'triangle', v: 0.14, a: 0.05, sus: 1 }); }
+    if (k === 0 || k === 8 || (k === 14 && bar === 3)) musDrum(t, 'surdo', 0.9);
+    if ((k === 0 || k === 6 || k === 8 || k === 12) && musRnd() < 0.7) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 7)]), beat * 1.4, { type: 'triangle', v: 0.06, a: 0.04, lp: 2200 });
+  }
+}
+function musTick() {
+  MUS.timer = 0;
+  const want = musShouldPlay() && MUS.ctx;
+  if (!MUS.ctx) return;
+  const c = MUS.ctx, style = musPref();
+  MUS.out.gain.setTargetAtTime(want ? musVol() * 0.6 : 0, c.currentTime, 0.4);
+  if (want && MUS_SONGS[style]) {
+    if (MUS.style !== style) { MUS.style = style; MUS.step = 0; MUS.next = c.currentTime + 0.1; MUS.seed = 7 + style.length; }
+    const S2 = MUS_SONGS[style], six = 60 / S2.bpm / 4;
+    while (MUS.next < c.currentTime + 0.35) {
+      const sw = (MUS.step % 2) ? six * S2.swing : 0;
+      try { musStep(style, MUS.next + sw, MUS.step); } catch (e) { /* */ }
+      MUS.step++; MUS.next += six;
+    }
+  } else MUS.next = c.currentTime + 0.1;
+  MUS.timer = setTimeout(musTick, 120);
+}
+function musStart() {
+  if (musPref() === 'off') { if (MUS.ctx) MUS.out.gain.setTargetAtTime(0, MUS.ctx.currentTime, 0.2); return; }
+  if (!musInit()) return;
+  if (MUS.ctx.state === 'suspended') MUS.ctx.resume().catch(() => {});
+  if (!MUS.timer) musTick();
+}
+if (typeof window !== 'undefined') {
+  const kick = () => { if (musPref() !== 'off') musStart(); };
+  addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('gamepadconnected', kick);
+  document.addEventListener('visibilitychange', () => { if (MUS.ctx && !MUS.timer) musTick(); });
+}
 act('uiSet', (el) => {
   const st = el.dataset.s === 'g' ? G2PREF : UIPREF, k = el.dataset.k, ty = el.dataset.ty, v = el.dataset.v;
   st[k] = ty === 'b' ? v === '1' : ty === 'n' ? +v : v;
   if (st === G2PREF) saveG2Pref(); else { saveUIPref(); applyUIPref(); }
+  if (k === 'music' || k === 'musicVol') { musStart(); if (k === 'music' && v !== 'off') toast(`Tocando: ${(MUSIC_STYLES.find((x) => x[0] === v) || [0, ''])[1]}`); }
   refreshModal();
   if (UI.screen === 'career' && st === UIPREF && ['miniTable', 'upNext', 'lastRound', 'newsBox', 'nav', 'luStyle', 'layout', 'hub'].includes(k)) render();
 });
@@ -8188,7 +8468,7 @@ function hubHero(nm, sub, advance, today, days) {
   const c = S.comps[nm.c], rd = c && c.rounds[nm.r], th = S.teams[nm.h] || {}, ta = S.teams[nm.a] || {};
   const side = (id, t) => `<div class="hh-team">${crest(id, 108)}<div class="hh-nm">${esc(teamName(id))}</div>${formRow(id)}</div>`;
   const badge = today ? '<span class="hh-live">HOJE</span>' : `<span class="hh-cd"><b>${days}</b>${days === 1 ? 'dia' : 'dias'}</span>`;
-  return `<section class="hub-hero" style="--hc1:${th.c1 || '#33444c'};--hc2:${ta.c1 || '#33444c'}">
+  return `<section class="hub-hero themed" style="--hc1:${th.c1 || '#33444c'};--hc2:${ta.c1 || '#33444c'};${compVars(c)}" data-tag="${esc(compTheme(c).tag)}">
     <div class="hh-top">${date}<div class="comp-line">${compBadge(c, 28)}<span>${esc(c ? c.name : '')}${rd ? ` · ${esc(rd.name)}` : ''}</span></div></div>
     <div class="hh-match">${side(nm.h, th)}<div class="hh-mid">${badge}<div class="hh-when">${fmtDate(nm.d, 'dm')}<br>${nm.t}</div><div class="hh-ha">${nm.h === S.user.team ? 'Em casa' : 'Fora de casa'}</div></div>${side(nm.a, ta)}</div>
     <div class="advance-row">${advance}</div>
@@ -8214,9 +8494,10 @@ function hubUpNext() {
   if (!list.length) return '';
   return `<div class="panel hub-next"><h3>Próximos jogos</h3><div class="col" style="gap:2px">${list.map((m) => {
     const opp = m.h === uid ? m.a : m.h, c = S.comps[m.c];
-    return `<button class="up-it" data-a="openTeam" data-id="${opp}"><span class="up-d">${fmtDate(m.d, 'short').slice(0, 5)}</span>${compBadge(c, 20)}${crest(opp, 24)}<span class="grow">${esc(teamName(opp))}</span><span class="up-ha ${m.h === uid ? 'h' : 'a'}">${m.h === uid ? 'C' : 'F'}</span></button>`;
+    return `<button class="up-it fx-themed" style="${compVars(c)}" data-a="openTeam" data-id="${opp}"><span class="up-d">${fmtDate(m.d, 'short').slice(0, 5)}</span>${compBadge(c, 20)}${crest(opp, 24)}<span class="grow">${esc(teamName(opp))}</span><span class="up-ha ${m.h === uid ? 'h' : 'a'}">${m.h === uid ? 'C' : 'F'}</span></button>`;
   }).join('')}</div><div class="row" style="margin-top:8px"><button class="link" data-a="gotoCal">Ver calendário ›</button></div></div>`;
 }
+act('logoHome', () => { if (MODALS.length) closeAllModals(); UI.tab = 'central'; if (UI.screen !== 'career' && S.user) UI.screen = 'career'; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 act('gotoTable', () => { UI.tab = 'office'; UI.sub.office = 'table'; render(); window.scrollTo(0, 0); });
 act('gotoCal', () => { UI.tab = 'office'; UI.sub.office = 'calendar'; render(); window.scrollTo(0, 0); });
 
@@ -8841,9 +9122,10 @@ function viewCareer() {
   else if (UI.tab === 'agente') content = viewAgentTab();
   else if (UI.tab === 'tabela') content = viewTableTab();
   if (S.celebrate && S.celebrate.length && !UI.celebrating) later(() => showCelebration());
+  else if (S.awShows && S.awShows.length && !UI.celebrating && !UI.awShowing && UI.screen === 'career' && !UI.busy) later(() => showAwardShow());
   else if (S.pendingEnd && !UI.seasonOpen && !UI.celebrating) later(() => openSeasonEnd());
   return `<header class="topbar"><div class="topbar-in">
-      <div class="logo-mark" title="Ultra Manager">UM</div>
+      <button class="logo-mark" title="Ultra Manager · Central da carreira" aria-label="Ir para a Central" data-a="logoHome">UM</button>
       <div class="nav-wrap"><button class="nav-lr" data-a="tabStep" data-d="-1" aria-label="Seção anterior" title="Seção anterior (L1)"><span class="pk">L1</span>‹</button><nav class="nav" aria-label="Seções">${nav}</nav><button class="nav-lr" data-a="tabStep" data-d="1" aria-label="Próxima seção" title="Próxima seção (R1)">›<span class="pk">R1</span></button></div>
       <div class="club-chip" ${S.coach.unemployed ? '' : `data-a="openTeam" data-id="${t.id}" role="button" tabindex="0" title="Ver o clube" style="cursor:pointer"`}>${S.coach.unemployed ? `<span class="chip">Sem clube</span>` : `${crest(t, 34)}<div><div class="nm">${esc(t.n)}</div><div class="conf-bar ${cls}" title="Confiança da diretoria: ${conf}%">${Array.from({ length: segs }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div></div>`}</div>
       ${S.dual && !S.coach.unemployed ? `<button class="btn sm dual-sw" data-a="dualSw" title="Alternar entre o clube e a seleção">${crest(S.teams[S.user.team === S.dual.club ? S.dual.nat : S.dual.club], 20)} ${S.user.team === S.dual.club ? 'Ir para a seleção' : 'Ir para o clube'}</button>` : ''}
@@ -9224,7 +9506,8 @@ function viewMessage(m) {
   } else if (m.type === 'player' && m.act && !m.act.done) {
     const k = m.act.kind;
     actions = `<div class="row wrap" style="margin-top:14px">
-      ${k === 'minutes' ? '<button class="btn sm primary" data-a="answerP" data-x="promise">Prometer mais jogos</button>' : '<button class="btn sm primary" data-a="answerP" data-x="convince">Convencer a ficar</button>'}
+      ${k === 'minutes' || k === 'loanReq' ? '<button class="btn sm primary" data-a="answerP" data-x="promise">Prometer mais jogos</button>' : '<button class="btn sm primary" data-a="answerP" data-x="convince">Convencer a ficar</button>'}
+      ${k === 'loanReq' || k === 'leave' ? '<button class="btn sm" data-a="answerP" data-x="loan">Colocar na lista de empréstimos</button>' : ''}
       <button class="btn sm" data-a="answerP" data-x="list">Colocar na lista de transferências</button>
       <button class="btn sm" data-a="answerP" data-x="ignore">Ignorar</button></div>`;
   } else if (m.type === 'job' && m.act && m.act.job) {
@@ -9471,6 +9754,8 @@ function portraitSvg(p, o = {}) {
 const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu');
 // look of the players in the lineup: 'fig' = the little player with the rating beside and the name below, 'card' = FIFA-style card, 'list' = rows
 if (/debug=1/.test(location.search)) window.__umcStep = (dt) => Game2D._step(dt); window.__umcShoot = (...x) => Game2D._shoot(...x); window.__umcUserPass = (...x) => Game2D._userPass(...x);
+if (/debug=1/.test(location.search)) { window.__umcAward = () => showAwardShow(); window.__umcCel = () => showCelebration(); }
+if (/debug=1/.test(location.search)) window.__umcSim = (days) => simToDate(S.date + days, { user: true });
 if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
 const luStyle = () => (UIPREF.luStyle === 'card' || UIPREF.luStyle === 'list' ? UIPREF.luStyle : UIPREF.luList === true ? 'list' : 'fig');
 function fifaCard(p, o = {}) {
@@ -10489,7 +10774,7 @@ function viewCalendar() {
       const c = S.comps[m.c];
       const opp = m.h === tid ? m.a : m.h;
       const res = m.done ? resultLetter(m, tid) : '';
-      return `<div class="mchip ${res}" data-a="openMatch" data-id="${m.id}" title="${esc(teamName(m.h))} x ${esc(teamName(m.a))}">${crest(opp, 14)}<span class="t">${m.h === tid ? 'x' : '@'} ${esc(teamShort(opp))}</span>${m.done ? `<b>${m.h === tid ? m.hg : m.ag}-${m.h === tid ? m.ag : m.hg}</b>` : `<span class="dim">${m.t}</span>`}</div>`;
+      return `<div class="mchip ${res}" style="${compVars(c)}" data-a="openMatch" data-id="${m.id}" title="${esc(c ? c.name : '')}: ${esc(teamName(m.h))} x ${esc(teamName(m.a))}"><span class="mc-ha ${m.h === tid ? 'h' : 'a'}">${m.h === tid ? 'C' : 'F'}</span><span class="mc-top">${crest(opp, 16)}<span class="t">${esc(teamShort(opp))}</span></span>${m.done ? `<b class="mc-r">${m.h === tid ? m.hg : m.ag}–${m.h === tid ? m.ag : m.hg}</b>` : `<span class="mc-r dim">${m.t}</span>`}</div>`;
     }).join('')}</div>`;
   }
   const upcoming = ms.filter((m) => !m.done).slice(0, 6);
@@ -10500,7 +10785,7 @@ function viewCalendar() {
       <button class="btn sm" data-a="calOther">Calendário de outro time</button></div>
       <div class="cal">${['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'].map((d) => `<div class="dh">${d}</div>`).join('')}${cells}</div>
       ${simPickBar()}</div>
-    <div class="panel"><h3>Próximos jogos</h3>${upcoming.map((m) => `<div class="col" style="gap:2px;padding:6px 0;border-bottom:1px solid var(--line)"><span class="muted" style="font-size:12px">${fmtDate(m.d, 'wd')} · ${m.t} · ${esc(S.comps[m.c] ? S.comps[m.c].name : '')}</span>${matchLine(m)}</div>`).join('') || '<div class="muted">Nada marcado.</div>'}</div>
+    <div class="panel"><h3>Próximos jogos</h3>${upcoming.map((m) => `<div class="col fx-themed" style="gap:2px;padding:6px 0;border-bottom:1px solid var(--line);margin-bottom:3px;${compVars(S.comps[m.c])}"><span class="muted" style="font-size:12px">${fmtDate(m.d, 'wd')} · ${m.t} · ${esc(S.comps[m.c] ? S.comps[m.c].name : '')}</span>${matchLine(m)}</div>`).join('') || '<div class="muted">Nada marcado.</div>'}</div>
   </div>`;
 }
 act('calMove', (el) => {
@@ -10693,11 +10978,24 @@ function viewFinance() {
       <div class="stat-tile"><div class="k">Premiações</div><div class="v">${money(S.finIn.prize || 0)}</div><div class="muted" style="font-size:12px">títulos e campanhas</div></div>
       <div class="stat-tile"><div class="k">Patrocínios</div><div class="v">${money((S.spons && S.spons.team === t.id && S.spons.total) || 0)}</div><div class="muted" style="font-size:12px">desde que você chegou</div></div></div>
       <p class="muted" style="font-size:13px;margin-bottom:0">Na virada da temporada metade do que sobrar no caixa continua com você, somada à verba nova da diretoria.</p></div>` : ''}
+    ${viewDebt(t)}
     ${viewBudgetMove(t, bill)}
     ${S.era === 2026 && S.mode !== 'national' && DATA && DATA.era === S.era ? `<div class="panel row wrap" style="align-items:center"><div class="grow"><b>Elencos da janela 2026/27</b><div class="muted" style="font-size:13px">${S.sqVer === SQUAD_VER ? 'Esta carreira já usa os elencos atuais.' : 'Esta carreira ainda usa elencos de antes da última janela.'}</div></div><button class="btn sm ${S.sqVer === SQUAD_VER ? '' : 'primary'}" data-a="sqOffer">Atualizar elencos</button></div>` : ''}
     <div class="panel"><h3>Maiores salários</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Jogador</th><th class="n">Salário/sem</th><th class="n">Contrato</th><th class="n">Valor</th></tr></thead><tbody>
     ${sq.slice(0, 15).map((p) => `<tr class="click" data-a="openPlayer" data-id="${p.id}"><td>${esc(p.n)}</td><td class="n">${money(p.w || 0)}</td><td class="n">${p.ct}</td><td class="n">${money(playerValue(p))}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
+function viewDebt(t) {
+  const d = S.debts && S.debts[t.id];
+  if (!d) return '';
+  const pct = clamp(d.paid / Math.max(1, d.total) * 100, 0, 100), yrsLeft = Math.max(0, Math.ceil(d.left / Math.max(1, d.perSeason)));
+  const opts = [0.05, 0.1, 0.25].map((f) => roundMoney(Math.min(d.left, t.budget * f))).filter((v, i, x) => v > 0 && x.indexOf(v) === i);
+  return `<div class="panel debt-panel"><h3>Dívida do clube <span class="sub">${d.left > 0 ? `prazo: ${yrsLeft} ${yrsLeft === 1 ? 'temporada' : 'temporadas'}` : 'quitada'}</span></h3>
+    <div class="grid g3" style="gap:8px"><div class="stat-tile"><div class="k">Falta pagar</div><div class="v" style="color:${d.left > 0 ? 'var(--loss)' : 'var(--win)'}">${money(d.left)}</div><div class="muted" style="font-size:12px">de ${money(d.total)} (R$ ${(d.brl / 1e9).toFixed(2).replace('.', ',')} bi no balanço de 2025)</div></div>
+      <div class="stat-tile"><div class="k">Parcela mensal</div><div class="v">${money(roundMoney(d.perSeason / 12 * DEBT_CASH))}</div><div class="muted" style="font-size:12px">sai do orçamento todo dia 1º${d.late ? ` · ${d.late} atrasada${d.late > 1 ? 's' : ''}` : ''}</div></div>
+      <div class="stat-tile"><div class="k">Já pago</div><div class="v">${money(d.paid)}</div><div class="debt-bar"><i style="width:${pct.toFixed(1)}%"></i></div></div></div>
+    ${d.left > 0 && opts.length ? `<div class="row wrap" style="gap:8px;margin-top:10px"><span class="muted" style="font-size:13px">Antecipar (a diretoria gosta):</span>${opts.map((v) => `<button class="btn sm" data-a="debtPay" data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}</div>`;
+}
+act('debtPay', (el) => { const r = debtPayExtra(+el.dataset.v); toast(r.msg, !r.ok); if (r.ok) render(); });
 const wageFmt = (v) => (v >= 1e6 && v < 1e8 ? `€${(v / 1e6).toFixed(2)}M` : money(v));
 // FIFA-style budget slider: transfer budget <-> wage budget
 function viewBudgetMove(t, bill) {
@@ -10861,7 +11159,7 @@ function viewPreMatch(m) {
   const host = S.teams[m.h];
   let tieInfo = '';
   if (m.tie && m.leg === 2) { const [gh, ga] = tieAggregateBefore(m); tieInfo = `<span class="chip">Jogo de volta · ida: ${esc(teamName(m.h))} ${gh} x ${ga} ${esc(teamName(m.a))}</span>`; }
-  return `<div class="match-screen">
+  return `<div class="match-screen themed" style="${compVars(S.comps[m.c])}" data-tag="${esc(compTheme(S.comps[m.c]).tag)}">
     <div class="score-head"><div class="side">${crest(m.h, 64)}<div class="tname">${esc(teamName(m.h))}</div></div>
       <div class="scorebox"><div class="disp" style="font-size:22px;font-weight:700">${m.t}</div><div class="muted" style="font-size:13px">${fmtDate(m.d, 'dm')}</div></div>
       <div class="side r"><div class="tname">${esc(teamName(m.a))}</div>${crest(m.a, 64)}</div></div>
@@ -11090,7 +11388,7 @@ function viewLive(m) {
   const st = M.st;
   const userSide = isUserTeam(m.h) ? 0 : 1;
   const stageLbl = M.stage === 'ht' ? 'INTERVALO' : M.stage === 'et' ? 'PRORROGAÇÃO' : minuteLabel(st);
-  return `<div class="match-screen">
+  return `<div class="match-screen themed" style="${compVars(S.comps[m.c])}" data-tag="${esc(compTheme(S.comps[m.c]).tag)}">
     <div class="score-head"><div class="side">${crest(m.h, 56)}<div class="tname">${esc(teamName(m.h))}</div></div>
       <div class="scorebox"><div class="sc" id="lv-score">${st.score[0]} - ${st.score[1]}</div><div class="clock live" id="lv-clock">${stageLbl}</div></div>
       <div class="side r"><div class="tname">${esc(teamName(m.a))}</div>${crest(m.a, 56)}</div></div>
@@ -11204,7 +11502,7 @@ function viewPost(m) {
   const ratings = Object.entries(m.rt || {}).map(([pid, r]) => ({ p: S.players[pid], r })).filter((x) => x.p && mine.has(x.p.id)).sort(by((x) => x.r, -1));
   const motm = ratings[0];
   const res = resultLetter(m, S.user.team);
-  return `<div class="match-screen">
+  return `<div class="match-screen themed" style="${compVars(S.comps[m.c])}" data-tag="${esc(compTheme(S.comps[m.c]).tag)}">
     <div class="score-head"><div class="side">${crest(m.h, 64)}<div class="tname">${esc(teamName(m.h))}</div></div>
       <div class="scorebox"><div class="sc">${m.hg} - ${m.ag}</div><div class="clock">${m.pen ? `PÊN ${m.pen[0]}-${m.pen[1]}` : m.et ? 'PRORROG.' : 'FINAL'}</div></div>
       <div class="side r"><div class="tname">${esc(teamName(m.a))}</div>${crest(m.a, 64)}</div></div>
@@ -11243,7 +11541,9 @@ function showCelebration() {
   document.body.appendChild(wrap);
   const cv = wrap.querySelector('canvas:not(.title-scene)');
   const ctx = cv.getContext('2d');
-  const sceneStop = playTitleScene(wrap.querySelector('.title-scene'), t, tr);
+  let sceneStop = null;
+  try { const tcv = wrap.querySelector('.title-scene'); tcv.width = 760; tcv.height = 430; sceneStop = Game2D.ceremony(tcv, { team: t.id, kind: 'team', award: 'cup', key: tr.key, theme: compTheme(S.comps[Object.keys(S.comps).find((k) => S.comps[k].key === tr.key && S.comps[k].season === tr.season)] || { key: tr.key }) }); } catch (e) { console.error(e); }
+  if (!sceneStop) sceneStop = playTitleScene(wrap.querySelector('.title-scene'), t, tr);
   const resize = () => { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; };
   resize();
   const cols = [t.c1, t.c2, '#ffc54d', '#ffffff'];
@@ -11265,6 +11565,35 @@ function showCelebration() {
     alive = false; sceneStop(); wrap.remove(); UI.celebrating = false;
     if (S.celebrate.length) showCelebration(); else render();
   };
+}
+// the awards night: the winner walks on stage and lifts the trophy (the game's own 2D models), one award after the other
+function showAwardShow() {
+  const show = S.awShows && S.awShows.shift(); if (!show || !show.items || !show.items.length) return;
+  UI.awShowing = true;
+  const wrap = document.createElement('div'); wrap.className = 'award-show';
+  wrap.style.cssText = `--ct-a:${show.theme.a};--ct-b:${show.theme.b};--ct-acc:${show.theme.acc}`;
+  wrap.innerHTML = `<div class="as-in"><div class="as-top"><div class="as-ev">${esc(show.title)}</div><div class="as-sub">${esc(show.sub || '')}</div></div>
+    <canvas class="as-cv" width="960" height="540"></canvas>
+    <div class="as-cap"><div class="as-lbl"></div><div class="as-name"></div><div class="as-club"></div><div class="as-line"></div></div>
+    <div class="as-btns"><button class="btn" data-x="skip">Fechar</button><button class="btn primary big" data-x="next">Próximo prêmio</button></div></div>`;
+  document.body.appendChild(wrap);
+  const cvEl = wrap.querySelector('.as-cv');
+  let i = -1, stop = () => {};
+  const go = () => {
+    stop(); i++;
+    const it = show.items[i];
+    if (!it) { close(); return; }
+    wrap.querySelector('.as-lbl').textContent = it.label;
+    const nm = wrap.querySelector('.as-name'); nm.textContent = it.n; nm.classList.remove('in'); void nm.offsetWidth; setTimeout(() => nm.classList.add('in'), 1500);
+    wrap.querySelector('.as-club').innerHTML = `${crest(it.team, 28)}<span>${esc(teamName(it.team))}</span>`;
+    wrap.querySelector('.as-line').textContent = it.line || '';
+    wrap.querySelector('[data-x="next"]').textContent = i < show.items.length - 1 ? 'Próximo prêmio' : 'Encerrar a festa';
+    try { stop = Game2D.ceremony(cvEl, { team: it.team, pid: it.pid, kind: 'player', award: it.award, theme: show.theme }) || (() => {}); } catch (e) { console.error(e); stop = () => {}; }
+  };
+  const close = () => { stop(); wrap.remove(); UI.awShowing = false; render(); };
+  wrap.querySelector('[data-x="next"]').onclick = go;
+  wrap.querySelector('[data-x="skip"]').onclick = close;
+  go();
 }
 act('openSeasonEnd', () => openSeasonEnd());
 function openSeasonEnd() {
@@ -13323,6 +13652,7 @@ const Game2D = (() => {
       dv: null, gz: 0, plan: null, cr: null, claim: null, setT: 0,
     };
     applyPlayer(sp, p);
+    if (!sp.boots) { const BOOTS2 = [['#16181a', '#ffffff'], ['#f4f4f4', '#111111'], ['#d7ff2e', '#111111'], ['#ff6a00', '#ffffff'], ['#ff3d8b', '#ffffff'], ['#28d7ff', '#0b1d3d'], ['#e01b24', '#ffffff'], ['#ffd400', '#111111'], ['#1b3fd1', '#ffffff'], ['#16181a', '#d7ff2e']]; const h = hashStr(String((p && p.id) || pos) + 'bt'), b = pos === 'GK' ? ['#1b1c20', '#ffffff'] : BOOTS2[h % BOOTS2.length]; sp.boots = b[0]; sp.bootsB = b[1]; }
     return sp;
   }
   function buildPlayers() {
@@ -16576,16 +16906,64 @@ const Game2D = (() => {
       }
     } catch (e) { /* audio unavailable */ }
   }
+  // the home supporters' bateria: surdos, caixas, repique and claps on a samba-like groove, with the club's own tempo and
+  // accents; every so often the whole end sings a chant over it (original melodies, one per club)
+  function batInit() {
+    const hT = S.teams[G.m.h]; if (!hT) return null;
+    let sd = hashStr(String(hT.key || hT.n)) >>> 0; const r = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const acc = Array.from({ length: 16 }, (_, i) => (i % 4 === 0 ? 1 : r() < 0.35 ? 0.8 : 0.35));
+    const scale = [0, 2, 4, 7, 9, 12], mel = Array.from({ length: 8 }, (_, i) => (i === 7 ? 0 : scale[Math.floor(r() * scale.length)]));
+    const org = tifoOrgOf(hT.id), nm = hT.s && hT.s.length > 3 ? hT.s : hT.n;
+    const lines = [`Vamos, vamos, ${nm}!`, `Ô, ${nm}, eu sempre vou te seguir!`, `Aqui é ${nm}, raça e coração!`, `Joga por amor, ${nm}!`];
+    return { bpm: 100 + Math.floor(r() * 14), acc, mel, root: 150 + Math.floor(r() * 40), rep: r() < 0.5, step: 0, next: 0, chant: 0, chantAt: 6 + r() * 6, org: org ? (org.n || org.name || String(org)) : '', lines, li: 0 };
+  }
+  function batTick() {
+    if (!SFX.on || !SFX.ctx || G.auto || G2PREF.chants === false || G.m.n || G.solo) return;
+    if (G.batt === undefined) G.batt = batInit();
+    const B = G.batt; if (!B) return;
+    const c = SFX.ctx, six = 60 / B.bpm / 4, now = c.currentTime;
+    if (B.next < now) B.next = now + 0.05;
+    const loud = clamp(0.5 + (G.fanSup || 0) * 0.35 + (G.state === 'goal' ? 0.5 : 0), 0.15, 1.2);
+    const hit = (t, f0, f1, dur, v) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.4); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(SFX.master); o.start(t); o.stop(t + dur + 0.02); };
+    const nz = (t, type, f, dur, v) => { const s = c.createBufferSource(); s.buffer = SFX.noise; const fl = c.createBiquadFilter(), g = c.createGain(); fl.type = type; fl.frequency.value = f; fl.Q.value = 1.1; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(fl); fl.connect(g); g.connect(SFX.master); s.start(t, Math.random()); s.stop(t + dur + 0.02); };
+    while (B.next < now + 0.4) {
+      const t = B.next, k = B.step % 16;
+      if (k === 0) hit(t, 88, 50, 0.5, 0.17 * loud); // surdo de primeira
+      if (k === 8) hit(t, 110, 62, 0.42, 0.14 * loud); // surdo de segunda (answer)
+      if (k === 14 && B.rep) hit(t, 120, 70, 0.3, 0.08 * loud); // the third surdo's cut
+      nz(t, 'highpass', 3600, 0.05, 0.05 * B.acc[k] * loud); // caixas
+      if ((k === 3 || k === 6 || k === 11) && B.rep) nz(t, 'bandpass', 2200, 0.09, 0.06 * loud); // repique
+      if (k === 4 || k === 12) nz(t, 'bandpass', 1200, 0.12, 0.05 * loud); // claps
+      // the chant: two cycles of 8 notes, one per beat, a thousand voices
+      if (B.chant > 0 && k % 4 === 0) {
+        const idx = Math.floor((B.step % 32) / 4), semi = B.mel[idx], f0 = B.root * Math.pow(2, semi / 12), dur = six * 3.6;
+        const g = c.createGain(), fa = c.createBiquadFilter(), fb = c.createBiquadFilter();
+        fa.type = 'bandpass'; fa.frequency.value = 650; fa.Q.value = 3.5; fb.type = 'bandpass'; fb.frequency.value = 1150; fb.Q.value = 4.5;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 * loud, t + 0.04); g.gain.setValueAtTime(0.05 * loud, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        for (let v = 0; v < 6; v++) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * (1 + (Math.random() - 0.5) * 0.035) * (v % 3 === 2 ? 2 : 1), t); o.connect(fa); o.connect(fb); o.start(t); o.stop(t + dur + 0.03); }
+        fa.connect(g); fb.connect(g); g.connect(SFX.master);
+        if (k === 0 && B.step % 32 === 0) B.chant--;
+      }
+      B.step++; B.next += six;
+    }
+    B.chantAt -= 0.25;
+    if (B.chantAt <= 0 && G.state === 'play') {
+      B.chant = 4; B.chantAt = 22 + Math.random() * 20;
+      const line = B.lines[B.li++ % B.lines.length];
+      say(`🥁 ${B.org ? B.org + ': ' : 'A torcida: '}"${line}"`, 0);
+    }
+  }
   function crowdMood(dt) {
     G.moodT -= dt;
     if (G.moodT > 0 || !SFX.crowdGain || !SFX.ctx) return;
     G.moodT = 0.25;
+    try { batTick(); } catch (e) { /* audio */ }
     const b = G.ball;
     const danger = Math.max(0, 1 - Math.min(b.y, PL - b.y) / 30);
     G.swell = clamp((G.swell || 0.5) + (Math.random() - 0.5) * 0.35, 0.15, 1); // the murmur breathes: swells and drops
     SFX.crowdGain.gain.setTargetAtTime((0.05 + danger * 0.1 + (G.orgs ? G.orgs.length * 0.025 : 0)) * (0.7 + G.swell * 0.7), SFX.ctx.currentTime, 0.3);
     G.chantT = (G.chantT == null ? 4 : G.chantT) - 0.25;
-    if (G.chantT <= 0 && (G.state === 'play' || G.state === 'goal' ? G.state === 'play' : false)) {
+    if (G.chantT <= 0 && G.state === 'play' && !(G.batt && G2PREF.chants !== false)) {
       G.chantT = 9 + Math.random() * 12;
       sfx('chant', clamp(0.7 + danger * 0.6 + (G.fanSup || 0) * 0.3, 0.4, 1.4));
     }
@@ -18148,6 +18526,8 @@ const Game2D = (() => {
       } else if (!moving && !kicking) fx += (hx < X ? -1 : 1) * s * 0.03;
       const kx = (hx + lean * 0.4 + fx) / 2 + sd.x * s * kneeF, ky = (hipY + fy) / 2 - s * 0.03 * (1 + lf);
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = ol; ctx.lineWidth = s * 0.2 + lw * 1.6; // outline of the whole leg
+      ctx.beginPath(); ctx.moveTo(hx + lean * 0.4, hipY); ctx.lineTo(kx, ky); ctx.lineTo(fx, fy - s * 0.1); ctx.stroke();
       ctx.strokeStyle = p.skin; ctx.lineWidth = s * 0.2;
       ctx.beginPath(); ctx.moveTo(hx + lean * 0.4, hipY); ctx.lineTo(kx, ky); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = s * 0.06;
@@ -18163,9 +18543,12 @@ const Game2D = (() => {
       ctx.strokeStyle = kit.trim; ctx.lineWidth = s * 0.19;
       const bx = kx + (fx - kx) * 0.3, by = ky + (fy - s * 0.1 - ky) * 0.3;
       ctx.beginPath(); ctx.moveTo(bx - s * 0.005, by); ctx.lineTo(bx + (fx - kx) * 0.12, by + (fy - s * 0.1 - ky) * 0.12); ctx.stroke();
-      // boot, pointing the way he is heading
-      ctx.fillStyle = p.boots || '#16181a';
-      ctx.beginPath(); ctx.ellipse(fx + sd.x * s * 0.07, fy - s * 0.04, s * 0.15 + Math.abs(sd.x) * s * 0.05, s * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+      // boot, pointing the way he is heading (each player has his own colour), with a sole and a swoosh-like stripe
+      const bc = p.boots || '#16181a';
+      ctx.fillStyle = shade(bc, -0.45); ctx.beginPath(); ctx.ellipse(fx + sd.x * s * 0.07, fy - s * 0.02, s * 0.16 + Math.abs(sd.x) * s * 0.05, s * 0.085, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = bc; ctx.beginPath(); ctx.ellipse(fx + sd.x * s * 0.07, fy - s * 0.05, s * 0.15 + Math.abs(sd.x) * s * 0.05, s * 0.085, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = ol; ctx.lineWidth = lw * 0.8; ctx.stroke();
+      if (p.bootsB) { ctx.strokeStyle = p.bootsB; ctx.lineWidth = Math.max(1, s * 0.035); ctx.beginPath(); ctx.moveTo(fx - s * 0.08 + sd.x * s * 0.03, fy - s * 0.03); ctx.quadraticCurveTo(fx + sd.x * s * 0.08, fy - s * 0.09, fx + s * 0.09 + sd.x * s * 0.1, fy - s * 0.06); ctx.stroke(); }
       ctx.fillStyle = 'rgba(255,255,255,0.35)';
       ctx.beginPath(); ctx.ellipse(fx + sd.x * s * 0.09, fy - s * 0.07, s * 0.07, s * 0.025, 0, 0, Math.PI * 2); ctx.fill();
     };
@@ -18218,10 +18601,14 @@ const Game2D = (() => {
       else if (kicking) { hx = shx + sx * s * 0.34 - sd.x * s * 0.15 * kr; hy2 = shy + s * 0.4; ex = shx + sx * s * 0.28; ey = shy + s * 0.22; }
       else if (feint) { hx = shx + sx * s * 0.36; hy2 = shy + s * 0.44; ex = shx + sx * s * 0.26; ey = shy + s * 0.22; }
       ctx.lineCap = 'round';
+      ctx.strokeStyle = ol; ctx.lineWidth = s * 0.13 + lw * 1.6; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy2); ctx.stroke();
+      ctx.lineWidth = s * 0.2 + lw * 1.6; ctx.beginPath(); ctx.moveTo(shx, shy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.strokeStyle = p.skin; ctx.lineWidth = s * 0.13;
       ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = s * 0.04; ctx.beginPath(); ctx.moveTo(ex - s * 0.03, ey); ctx.lineTo(hx - s * 0.03, hy2); ctx.stroke();
       ctx.strokeStyle = kit.sleeve || kit.shirt; ctx.lineWidth = s * 0.2;
       ctx.beginPath(); ctx.moveTo(shx, shy); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = s * 0.06; ctx.beginPath(); ctx.moveTo(shx + sx * s * 0.05, shy + s * 0.02); ctx.lineTo(ex + sx * s * 0.05, ey); ctx.stroke();
       ctx.strokeStyle = kit.trim; ctx.lineWidth = s * 0.2;
       ctx.beginPath(); ctx.moveTo(ex - (ex - shx) * 0.12, ey - (ey - shy) * 0.12); ctx.lineTo(ex, ey); ctx.stroke();
       if (sx === -1 && G.players && captainOf(p.team) === p) { // captain's armband on the left arm
@@ -18623,7 +19010,113 @@ const Game2D = (() => {
     });
   }
 
-  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
+  // ---------------------------------------------------------------- award / trophy ceremony (the game's own 2D models)
+  // spec: { team, pid, kind: 'player' | 'team', award: 'bo' | 'prata' | 'gm' | 'yashin' | 'kopa' | 'cup', key, theme }
+  function awardArt(c, award, x, y, s, t, img) {
+    const gold = ['#fff4b0', '#f5c542', '#b8860b', '#6e4e05'], silver = ['#ffffff', '#d9e2ea', '#8d9aa6', '#46515c'];
+    const M = award === 'prata' ? silver : gold;
+    const metal = (x0, y0, x1, y1) => { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, M[2]); g.addColorStop(0.35, M[0]); g.addColorStop(0.6, M[1]); g.addColorStop(1, M[3]); return g; };
+    c.save();
+    if (award === 'cup' && img && img.complete && img.naturalWidth) { const w = s * 2.3, h = w * img.naturalHeight / img.naturalWidth; c.drawImage(img, x - w / 2, y - h, w, h); c.restore(); return; }
+    if (award === 'yashin') { // a golden goalkeeper glove raised on a base
+      c.fillStyle = '#1b1b1b'; c.fillRect(x - s * 0.34, y - s * 0.32, s * 0.68, s * 0.32);
+      c.fillStyle = metal(x - s * 0.5, 0, x + s * 0.5, 0);
+      c.beginPath(); c.roundRect(x - s * 0.36, y - s * 1.05, s * 0.72, s * 0.75, s * 0.12); c.fill();
+      for (let k = 0; k < 4; k++) { c.beginPath(); c.roundRect(x - s * 0.36 + k * s * 0.185, y - s * (1.6 - Math.abs(k - 1.5) * 0.1), s * 0.16, s * 0.62, s * 0.08); c.fill(); }
+      c.beginPath(); c.roundRect(x - s * 0.62, y - s * 0.95, s * 0.3, s * 0.42, s * 0.1); c.fill();
+    } else { // a ball on a pedestal (golden: Bola de Ouro / Kopa; silver: Bola de Prata; tall gold column: Gerd Müller)
+      const tall = award === 'gm', R = s * (award === 'kopa' ? 0.42 : 0.55);
+      c.fillStyle = '#121212'; c.beginPath(); c.roundRect(x - s * 0.42, y - s * 0.34, s * 0.84, s * 0.34, s * 0.05); c.fill();
+      c.fillStyle = metal(x - s * 0.42, 0, x + s * 0.42, 0); c.fillRect(x - s * 0.42, y - s * 0.38, s * 0.84, s * 0.06);
+      const sh = tall ? s * 0.95 : s * 0.38;
+      c.beginPath(); c.moveTo(x - s * 0.2, y - s * 0.38); c.lineTo(x + s * 0.2, y - s * 0.38); c.lineTo(x + s * 0.09, y - s * 0.38 - sh); c.lineTo(x - s * 0.09, y - s * 0.38 - sh); c.closePath(); c.fill();
+      const by = y - s * 0.38 - sh - R * 0.92;
+      const g = c.createRadialGradient(x - R * 0.35, by - R * 0.4, R * 0.1, x, by, R * 1.05); g.addColorStop(0, M[0]); g.addColorStop(0.45, M[1]); g.addColorStop(1, M[3]);
+      c.fillStyle = g; c.beginPath(); c.arc(x, by, R, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.25)'; c.lineWidth = Math.max(1, R * 0.06);
+      for (let k = 0; k < 5; k++) { const a0 = k * Math.PI * 2 / 5 + t * 0.6; c.beginPath(); c.arc(x + Math.cos(a0) * R * 0.55, by + Math.sin(a0) * R * 0.55, R * 0.22, 0, Math.PI * 2); c.stroke(); }
+      const sp = (Math.sin(t * 3) + 1) / 2; c.fillStyle = `rgba(255,255,255,${0.35 + sp * 0.45})`; c.beginPath(); c.arc(x - R * 0.38, by - R * 0.42, R * 0.16, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+  }
+  function ceremony(canvas, spec) {
+    const lerp = (x, y, k) => x + (y - x) * k, ease = (u) => u * u * (3 - 2 * u);
+    const team = S.teams[spec.team]; if (!canvas || !team) return null;
+    const opp = Object.values(S.teams).find((x) => x.id !== team.id && !x.isNat && x.c === team.c) || Object.values(S.teams).find((x) => x.id !== team.id && !x.isNat);
+    const mine = { G: null, TEX: null, T: { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 } };
+    const sv = () => ({ G, cv, ctx, TEX, D3, T, user: S.user && S.user.team, date: S.date });
+    const put = (o) => { G = o.G; cv = o.cv; ctx = o.ctx; TEX = o.TEX; D3 = o.D3; T = o.T; };
+    const outer = sv();
+    let ok = false, star = null, mates = [];
+    try {
+      if (S.user) S.user.team = team.id;
+      const m = { id: 'cerm', h: team.id, a: opp.id, c: 0, d: S.date, r: 0, fr: true };
+      create(m, startMatchState(m, { user: team.id }), { minutes: 6 });
+      if (S.user) S.user.team = outer.user;
+      G.state = 'play'; G.time = 10; G.landscape = false; G.ctrl = null; G.ball.owner = null; G.pk = null; G.ball.x = -50; G.ball.y = -50;
+      const A = G.players.filter((p) => p.team === 0 && !p.out && !p.gk);
+      star = (spec.pid && G.players.find((p) => p.pid === spec.pid)) || A.find((p) => p.p && p.p.id === (typeof teamCaptain === 'function' ? teamCaptain(team.id) : 0)) || A[0];
+      if (!star && spec.pid) star = A[0];
+      // a player from another club (individual award, the winner is not in the 11 that was set up): dress the first one as him
+      if (spec.pid && star && star.pid !== spec.pid && S.players[spec.pid]) applyPlayer(star, S.players[spec.pid]);
+      mates = spec.kind === 'team' ? A.filter((p) => p !== star).slice(0, 8) : [];
+      mine.G = G; mine.TEX = TEX; ok = true;
+    } catch (e) { console.error('ceremony', e); }
+    put(outer); if (S.user) S.user.team = outer.user; S.date = outer.date;
+    if (!ok) return null;
+    const c2d = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+    const th = spec.theme || { a: spec.award === 'prata' ? '#127a74' : '#7a5a12', b: '#07090c', acc: spec.award === 'prata' ? '#dff7ff' : '#ffd76a' };
+    let img = null; if (spec.award === 'cup' && spec.key && typeof trophySVG === 'function') { img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(trophySVG(spec.key, 200).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')); }
+    const conf = Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: -Math.random() * H, vy: 40 + Math.random() * 70, vx: (Math.random() - 0.5) * 30, a: Math.random() * 6, r: 3 + Math.random() * 4, c: [th.acc, '#ffffff', team.c1, team.c2 || th.a][Math.floor(Math.random() * 4)] }));
+    const flashes = [];
+    let alive = true, t0 = performance.now(), last = t0;
+    const s = spec.kind === 'team' ? H / 6.2 : Math.min(W, H) / 4.4; // player scale (screen px per metre-ish)
+    const cx = W / 2, floor = H * 0.86;
+    const frame = (now) => {
+      if (!alive) return;
+      const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const o = sv(); put({ G: mine.G, cv: canvas, ctx: c2d, TEX: mine.TEX, D3: false, T: mine.T });
+      try {
+        // the stage: dark theatre in the award's colours, light beams, an LED wall
+        const bg = c2d.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, th.b); bg.addColorStop(0.6, shadeHex(th.a, -0.55)); bg.addColorStop(1, '#050608');
+        c2d.setTransform(1, 0, 0, 1, 0, 0); c2d.globalAlpha = 1; c2d.fillStyle = bg; c2d.fillRect(0, 0, W, H);
+        c2d.fillStyle = shadeHex(th.a, -0.35); c2d.globalAlpha = 0.5; for (let k = 0; k < 14; k++) { c2d.fillRect(k * W / 14 + 2, H * 0.08, W / 14 - 4, H * 0.5); } c2d.globalAlpha = 1;
+        const led = c2d.createLinearGradient(0, H * 0.1, 0, H * 0.55); led.addColorStop(0, 'rgba(255,255,255,.06)'); led.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = led; c2d.fillRect(0, H * 0.08, W, H * 0.5);
+        for (let k = 0; k < 4; k++) { const sx = W * (0.15 + k * 0.23), sw = Math.sin(t * 0.8 + k * 1.7) * W * 0.18; const gr = c2d.createLinearGradient(sx, 0, cx + sw, floor); gr.addColorStop(0, `rgba(255,250,230,${0.22 + 0.06 * Math.sin(t * 2 + k)})`); gr.addColorStop(1, 'rgba(255,250,230,0)'); c2d.fillStyle = gr; c2d.beginPath(); c2d.moveTo(sx - 6, 0); c2d.lineTo(sx + 6, 0); c2d.lineTo(cx + sw + W * 0.09, floor); c2d.lineTo(cx + sw - W * 0.09, floor); c2d.closePath(); c2d.fill(); }
+        // the stage floor and the spotlight on him
+        const fl = c2d.createLinearGradient(0, floor - H * 0.06, 0, H); fl.addColorStop(0, shadeHex(th.a, -0.6)); fl.addColorStop(1, '#020203'); c2d.fillStyle = fl; c2d.fillRect(0, floor - H * 0.06, W, H);
+        const spot = c2d.createRadialGradient(cx, floor, 4, cx, floor, W * 0.28); spot.addColorStop(0, 'rgba(255,248,220,.45)'); spot.addColorStop(1, 'rgba(255,248,220,0)'); c2d.fillStyle = spot; c2d.beginPath(); c2d.ellipse(cx, floor, W * 0.28, H * 0.07, 0, 0, Math.PI * 2); c2d.fill();
+        // the winner walks on, receives it, lifts it
+        const walkEnd = 1.5, lift = 2.1;
+        G.time += dt;
+        const pX = t < walkEnd ? lerp(W + s, cx, ease(clamp(t / walkEnd, 0, 1))) : cx;
+        if (t < walkEnd) { Object.assign(star, { dx: -1, dy: 0.15, vx: -3, vy: 0 }); star.anim = (star.anim || 0) + dt * 9; G.state = 'play'; G.celebr = null; }
+        else if (t < lift) { Object.assign(star, { dx: 0, dy: 1, vx: 0, vy: 0 }); G.state = 'play'; G.celebr = null; }
+        else { Object.assign(star, { dx: 0, dy: 1, vx: 0, vy: 0 }); G.state = 'goal'; G.celebr = G.celebr || { kind: 'sky', scorer: star, t0: G.time - 0.4 }; }
+        // team-mates jump around the captain
+        mates.forEach((p, i) => {
+          const side = i % 2 ? 1 : -1, row = Math.floor(i / 2), mx = cx + side * (s * 1.05 + row * s * 0.95), my = floor - s * 0.42 + (row % 2) * s * 0.12;
+          Object.assign(p, { dx: -side * 0.3, dy: 1, vx: 0, vy: 0, jmp: t > lift ? Math.abs(Math.sin(t * 4 + i)) * 0.9 : 0 });
+          drawPlayer(p, mx, my, s * 0.86);
+        });
+        drawPlayer(star, pX, floor, s);
+        const up = t > lift ? Math.min(1, (t - lift) / 0.35) : t > walkEnd ? 0.15 : 0;
+        if (t > walkEnd) { const bob = t > lift ? Math.sin(t * 4) * s * 0.06 : 0; awardArt(c2d, spec.award, pX, floor - s * lerp(1.55, 2.55, ease(up)) + bob, s * (spec.award === 'cup' ? 0.62 : 0.62), t, img); }
+        // camera flashes and confetti once it is up
+        if (t > lift && Math.random() < 0.18) flashes.push({ x: Math.random() * W, y: H * (0.55 + Math.random() * 0.35), a: 1 });
+        for (const f of flashes) { const g2 = c2d.createRadialGradient(f.x, f.y, 0, f.x, f.y, 26); g2.addColorStop(0, `rgba(255,255,255,${f.a})`); g2.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = g2; c2d.fillRect(f.x - 26, f.y - 26, 52, 52); f.a -= dt * 4; }
+        while (flashes.length && flashes[0].a <= 0) flashes.shift();
+        if (t > lift) for (const p of conf) { p.y += p.vy * dt; p.x += p.vx * dt; p.a += dt * 4; if (p.y > H) { p.y = -10; p.x = Math.random() * W; } c2d.save(); c2d.translate(p.x, p.y); c2d.rotate(p.a); c2d.fillStyle = p.c; c2d.fillRect(-p.r, -p.r * 0.4, p.r * 2, p.r * 0.8); c2d.restore(); }
+        const vg = c2d.createRadialGradient(cx, H * 0.55, H * 0.3, cx, H * 0.55, W * 0.75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); c2d.setTransform(1, 0, 0, 1, 0, 0); c2d.fillStyle = vg; c2d.fillRect(0, 0, W, H);
+      } catch (e) { console.error('ceremony frame', e); alive = false; }
+      put(o);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    return () => { alive = false; };
+  }
+
+  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }
@@ -20163,7 +20656,7 @@ function viewPlPreMatch(m) {
   const dec = m.pls || { r: 'out' };
   const can2d = dec.r === 'start' && p.p !== 'GK';
   const mine = (id) => S.user.team === id;
-  return `<div class="match-screen">
+  return `<div class="match-screen themed" style="${compVars(S.comps[m.c])}" data-tag="${esc(compTheme(S.comps[m.c]).tag)}">
     <div class="score-head"><div class="side">${crest(m.h, 64)}<div class="tname">${esc(teamName(m.h))}</div></div>
       <div class="scorebox"><div class="disp" style="font-size:22px;font-weight:700">${m.t}</div><div class="muted" style="font-size:13px">${fmtDate(m.d, 'dm')}</div></div>
       <div class="side r"><div class="tname">${esc(teamName(m.a))}</div>${crest(m.a, 64)}</div></div>
