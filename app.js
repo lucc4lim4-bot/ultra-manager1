@@ -3517,7 +3517,7 @@ function dailyEvents() {
     if (S.coach.unemployed && rnd() < 0.6) { S.jobs = generateJobs(6); jobOfferMessage(); }
     scoutingWeek();
   }
-  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); academyMonth(); }
+  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); bankMonth(); academyMonth(); }
   awardsDaily(); fifaDaily();
   if (t.d === 1 && t.m === 1) contractReminders();
   if (t.m === 6 && t.d === 3 && S.mode === 'normal') createSuperMundial(t.y);
@@ -3538,7 +3538,7 @@ function dailyEvents() {
 function fastDailyEvents() {
   aiTransferDay(true);
   const t = ymd(S.date);
-  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); academyMonth(); }
+  if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); bankMonth(); academyMonth(); }
   awardsDaily(); fifaDaily();
   if (t.w === 1) { weeklyLoans(); freeAgentWeek(); }
   if (t.m === 6 && t.d === 3 && S.mode === 'normal') createSuperMundial(t.y);
@@ -6163,6 +6163,9 @@ const SP_REAL2 = {
     SP_BRANDS.push([n, tag, n, perk, { sh: (h >>> 9) % 9, c1: `hsl(${hue},68%,${36 + ((h >>> 3) % 14)}%)`, c2: (h & 1) ? '#ffffff' : `hsl(${(hue + 170) % 360},85%,66%)` }, 1]);
   }
 })();
+// third batch: Banco Master (asked for by the player); name as text, the mark is the game's own generic symbol
+SP_BRANDS.push(['Banco Master', 'MASTER', 'Master', 'cash', { sh: 3, c1: '#0d1b2a', c2: '#e3b341' }, 1]);
+const SP_MASTER = SP_BRANDS.length - 1;
 const spIsReal = (b) => b >= SP_REAL_START;
 const spRealIdx = (perk) => SP_BRANDS.map((x, i) => i).filter((i) => i >= SP_REAL_START && (!perk || SP_BRANDS[i][3] === perk));
 const SP_PERKS = {
@@ -6228,7 +6231,8 @@ function sponsGenOffers(slot) {
     let b, guard = 0;
     // most proposals come from real companies (banks, drinks, telecoms, airlines…), some from the game's own brands
     const realPool = spRealIdx(i === 0 ? 'cash' : null);
-    do { b = rnd() < 0.85 ? realPool[rint(0, realPool.length - 1)] : rint(0, SP_REAL_START - 1); } while ((used.has(b) || (i === 0 && SP_BRANDS[b][3] !== 'cash')) && guard++ < 200); // the first offer is always the money one
+    if (i === 0 && slot !== 'std' && t.c === 'BRA' && !used.has(SP_MASTER) && rnd() < 0.45) b = SP_MASTER; // Banco Master courts Brazilian clubs
+    else do { b = rnd() < 0.85 ? realPool[rint(0, realPool.length - 1)] : rint(0, SP_REAL_START - 1); } while ((used.has(b) || (i === 0 && SP_BRANDS[b][3] !== 'cash')) && guard++ < 200); // the first offer is always the money one
     used.add(b);
     const perk = SP_BRANDS[b][3];
     const yrs = rint(1, 5);
@@ -7607,8 +7611,11 @@ function render() {
   const app = $('#app');
   let html = '';
   try {
-    if (UI.screen === 'start') html = viewStart();
+    if (!accOK() && UI.screen !== 'match') { html = viewLogin(); if (uiOn('fx')) setTimeout(() => StartFX.mount(), 0); }
+    else if (UI.screen === 'start') html = viewStart();
     else if (UI.screen === 'wizard') html = viewWizard();
+    else if (UI.screen === 'draft') html = viewDraft();
+    else if (UI.screen === 'legend') html = viewLegend();
     else if (UI.screen === 'friendly') html = viewFriendly();
     else if (UI.screen === 'pencup') html = viewPenCup();
     else if (UI.screen === 'fnet') html = viewFriendlyNet();
@@ -8286,6 +8293,7 @@ function viewUISettings() {
       <div class="set-h">Som e replays</div>
       ${setRow('Sons da partida', 'Torcida, apito e chutes', setSwitch('g', 'sound', G.sound !== false))}
       ${setRow('Música nos menus', 'Trilhas próprias do jogo, criadas na hora (sem direitos autorais). Para quando a partida começa.', setSeg('u', 'music', 's', MUSIC_STYLES, musPref()))}
+      ${setRow('Minhas músicas', 'Envie seus próprios arquivos de áudio para tocar nos menus.', viewMyMusic())}
       ${setRow('Volume da música', '', setSeg('u', 'musicVol', 'n', [['0.25', 'Baixo'], ['0.5', 'Médio'], ['0.85', 'Alto']], UIPREF.musicVol != null ? UIPREF.musicVol : 0.5))}
       ${setRow('Torcida cantando', 'Nos jogos em casa, a organizada do clube canta com bateria', setSwitch('g', 'chants', G.chants !== false))}
       ${setRow('Replays dos gols', 'Mostra o replay depois de cada gol', setSwitch('g', 'replay', G.replay !== false))}`;
@@ -8331,7 +8339,8 @@ function viewUISettings() {
 act('openUISettings', () => { if (!UI.setTab) UI.setTab = 'look'; openModal(() => viewUISettings(), { size: 'wide' }); });
 act('setTab', (el) => { UI.setTab = el.dataset.t; refreshModal(); });
 // ---------- menu music: original tracks generated live in the browser (no recordings, nothing copyrighted), several styles or off
-const MUSIC_STYLES = [['off', 'Sem música'], ['lofi', 'Lo-fi'], ['bossa', 'Bossa / samba'], ['synth', 'Eletrônica'], ['epic', 'Épica']];
+const MUSIC_STYLES = [['off', 'Sem música'], ['lofi', 'Lo-fi'], ['bossa', 'Bossa / samba'], ['synth', 'Eletrônica'], ['epic', 'Épica'],
+  ['funk', 'Funk'], ['rock', 'Rock'], ['reggae', 'Reggae'], ['jazz', 'Jazz'], ['forro', 'Forró'], ['chip', '8-bit'], ['mine', 'Minhas músicas']];
 const MUS = { ctx: null, out: null, style: null, timer: 0, step: 0, next: 0, bar: 0, seed: 1, noise: null, playing: false };
 function musPref() { return UIPREF.music || 'lofi'; } // on by default: the user turns it off in Settings or with the 🎵 button
 function musVol() { return UIPREF.musicVol != null ? UIPREF.musicVol : 0.5; }
@@ -8386,6 +8395,12 @@ const MUS_SONGS = {
   bossa: { bpm: 98, swing: 0, prog: [[0, [0, 4, 7, 11]], [2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [5, [0, 4, 7, 11]]] },
   synth: { bpm: 118, swing: 0, prog: [[9, [0, 3, 7]], [5, [0, 4, 7]], [0, [0, 4, 7]], [7, [0, 4, 7]]] },
   epic: { bpm: 68, swing: 0, prog: [[9, [0, 3, 7]], [5, [0, 4, 7]], [0, [0, 4, 7]], [7, [0, 4, 7]]] },
+  funk: { bpm: 130, swing: 0, prog: [[9, [0, 3, 7]], [9, [0, 3, 7]], [5, [0, 4, 7]], [7, [0, 4, 7]]] },
+  rock: { bpm: 124, swing: 0, prog: [[4, [0, 7, 12]], [0, [0, 7, 12]], [7, [0, 7, 12]], [2, [0, 7, 12]]] },
+  reggae: { bpm: 74, swing: 0.08, prog: [[0, [0, 4, 7]], [5, [0, 4, 7]], [7, [0, 4, 7]], [5, [0, 4, 7]]] },
+  jazz: { bpm: 112, swing: 0.3, prog: [[2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [0, [0, 4, 7, 11]], [9, [0, 4, 7, 10]]] },
+  forro: { bpm: 112, swing: 0.05, prog: [[7, [0, 4, 7]], [7, [0, 4, 7, 10]], [0, [0, 4, 7]], [2, [0, 3, 7]]] },
+  chip: { bpm: 140, swing: 0, prog: [[0, [0, 4, 7]], [9, [0, 3, 7]], [5, [0, 4, 7]], [7, [0, 4, 7]]] },
 };
 const hz = (semi) => 220 * Math.pow(2, semi / 12);
 function musRnd() { MUS.seed = (MUS.seed * 1664525 + 1013904223) >>> 0; return MUS.seed / 4294967296; }
@@ -8408,6 +8423,32 @@ function musStep(style, t, step) {
     if (k % 4 === 0) musDrum(t, 'kick', 0.9); if (k === 4 || k === 12) musDrum(t, 'clap', 0.6); if (k % 4 === 2) musDrum(t, 'hat', 0.7);
     if (k % 2 === 0) musNote(t, hz(root - 24 + (k % 4 === 2 ? 12 : 0)), six * 1.6, { type: 'square', v: 0.05, lp: 700, lpEnv: 0.5 });
     musNote(t, hz(root + ch[k % ch.length] + (k % 8 >= 4 ? 12 : 0)), six * 0.9, { type: 'square', v: 0.018, lp: 3200, lpEnv: 0.3 });
+  } else if (style === 'funk') { // tamborzão: heavy kick pattern, claps, a short synth stab
+    if ([0, 3, 6, 10].includes(k)) musDrum(t, 'kick', 1); if (k === 4 || k === 12) musDrum(t, 'clap', 0.8); if ([2, 7, 9, 14].includes(k)) musDrum(t, 'rim', 0.7); if (k % 2) musDrum(t, 'hat', 0.35);
+    if (k === 0 || k === 8) musNote(t, hz(root - 24), beat * 0.9, { type: 'sine', v: 0.2 }); if ((k === 6 || k === 14) && bar % 2) ch.forEach((s) => musNote(t, hz(root + s), six * 1.5, { type: 'square', v: 0.02, lp: 2400, lpEnv: 0.3 }));
+  } else if (style === 'rock') { // power chords on eighths, backbeat
+    if (k % 2 === 0) ch.forEach((s, i) => musNote(t, hz(root + s - 24), six * 1.8, { type: 'sawtooth', v: 0.03, lp: 1500 + (k % 4 === 0 ? 600 : 0), lpEnv: 0.5, det: i * 5 }));
+    if (k === 0 || k === 6 || k === 8) musDrum(t, 'kick', 1); if (k === 4 || k === 12) musDrum(t, 'snare', 0.8); if (k % 2 === 0) musDrum(t, 'hat', 0.6);
+    if ((k === 0 || k === 10) && musRnd() < 0.5) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), beat * 1.2, { type: 'square', v: 0.025, lp: 2200 });
+  } else if (style === 'reggae') { // skank on the offbeats, one-drop
+    if (k === 2 || k === 6 || k === 10 || k === 14) ch.forEach((s) => musNote(t, hz(root + s), six * 0.9, { type: 'triangle', v: 0.05, a: 0.003, lp: 2600, lpEnv: 0.3 }));
+    if (k === 8) { musDrum(t, 'kick', 1); musDrum(t, 'rim', 0.8); } if (k % 2 === 0) musDrum(t, 'hat', 0.35);
+    if ([0, 3, 7, 11].includes(k)) musNote(t, hz(root - 24 + [0, 0, 7, 5][[0, 3, 7, 11].indexOf(k)]), beat * 0.9, { type: 'sine', v: 0.2 });
+  } else if (style === 'jazz') { // walking bass, ride, comping
+    if (k % 4 === 0) musNote(t, hz(root - 24 + [0, 4, 7, 9][k / 4]), beat * 0.95, { type: 'sine', v: 0.17 });
+    if (k % 4 === 0 || k % 4 === 3) musDrum(t, 'hat', k % 4 ? 0.4 : 0.7); if (k === 6 || k === 14) musDrum(t, 'rim', 0.3);
+    if (k === 3 || k === 10) ch.forEach((s, i) => musNote(t + i * 0.01, hz(root + s - 12), six * 2.5, { type: 'triangle', v: 0.04, lp: 2000 }));
+    if (k % 2 === 0 && musRnd() < 0.4) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), six * 1.8, { type: 'sine', v: 0.05 });
+  } else if (style === 'forro') { // zabumba, triangle, accordion
+    if (k === 0 || k === 6 || k === 8 || k === 14) musDrum(t, 'surdo', 0.8); if (k === 4 || k === 12) musDrum(t, 'clap', 0.4); musDrum(t, k % 4 === 2 ? 'rim' : 'hat', k % 4 === 2 ? 0.25 : 0.5);
+    if (k % 4 === 0) ch.forEach((s, i) => musNote(t, hz(root + s), six * 3, { type: 'sawtooth', v: 0.018, a: 0.02, lp: 1800, det: (i - 1) * 12 }));
+    if ([0, 3, 6, 8, 11].includes(k) && musRnd() < 0.7) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), six * 1.8, { type: 'sawtooth', v: 0.025, lp: 2600 });
+    if (k === 0 || k === 8) musNote(t, hz(root - 24), beat, { type: 'sine', v: 0.16 });
+  } else if (style === 'chip') { // video game: square arpeggio, triangle bass, noise drums
+    musNote(t, hz(root + ch[k % ch.length] + 12), six * 0.8, { type: 'square', v: 0.025 });
+    if (k % 2 === 0) musNote(t, hz(root - 12 + (k % 4 ? 7 : 0)), six * 1.6, { type: 'triangle', v: 0.1 });
+    if (k % 8 === 0) musDrum(t, 'kick', 0.8); if (k % 8 === 4) musDrum(t, 'snare', 0.5); if (k % 2) musDrum(t, 'hat', 0.3);
+    if ((k === 0 || k === 6 || k === 10) && musRnd() < 0.6) musNote(t, hz(root + 24 + melodyScale[Math.floor(musRnd() * 5)]), beat * 0.9, { type: 'square', v: 0.02 });
   } else if (style === 'epic') {
     if (k === 0) { ch.forEach((s, i) => { musNote(t, hz(root + s - 12), beat * 4, { type: 'sawtooth', v: 0.025, a: 0.5, sus: 1, r: 0.8, lp: 1100, det: -6 }); musNote(t, hz(root + s), beat * 4, { type: 'sawtooth', v: 0.015, a: 0.7, sus: 1, r: 0.8, lp: 1500, det: 7 }); }); musNote(t, hz(root - 24), beat * 4, { type: 'triangle', v: 0.14, a: 0.05, sus: 1 }); }
     if (k === 0 || k === 8 || (k === 14 && bar === 3)) musDrum(t, 'surdo', 0.9);
@@ -8419,6 +8460,7 @@ function musTick() {
   const want = musShouldPlay() && MUS.ctx;
   if (!MUS.ctx) return;
   const c = MUS.ctx, style = musPref();
+  myMusTick(want && style === 'mine');
   MUS.out.gain.setTargetAtTime(want ? musVol() * 1.3 : 0, c.currentTime, 0.4);
   if (want && MUS_SONGS[style]) {
     if (MUS.style !== style) { MUS.style = style; MUS.step = 0; MUS.next = c.currentTime + 0.1; MUS.seed = 7 + style.length; }
@@ -8442,9 +8484,56 @@ if (typeof window !== 'undefined') {
   addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('gamepadconnected', kick);
   document.addEventListener('visibilitychange', () => { if (MUS.ctx && !MUS.timer) musTick(); });
 }
+// ---------- the player's own music: uploaded files, kept on this device (IndexedDB), behind a code
+const MYMUS_CODE = 'rafaelegordo';
+const MYMUS = { list: [], el: null, i: 0, url: null, loaded: false };
+function myMusDb() { return new Promise((res, rej) => { const r = indexedDB.open('um-music', 1); r.onupgradeneeded = () => r.result.createObjectStore('t', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function myMusLoad() {
+  try { const db = await myMusDb(); const all = await new Promise((res) => { const q = db.transaction('t').objectStore('t').getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); MYMUS.list = all.sort((x, y) => x.at - y.at); } catch (e) { MYMUS.list = []; }
+  MYMUS.loaded = true; return MYMUS.list;
+}
+async function myMusAdd(files) {
+  const db = await myMusDb(); let n = 0;
+  for (const f of files) { if (!/^audio\//.test(f.type) && !/\.(mp3|ogg|wav|m4a|aac|flac|opus|webm)$/i.test(f.name)) continue; if (f.size > 40e6) { toast(`${f.name}: arquivo grande demais (máx. 40 MB)`, true); continue; }
+    await new Promise((res) => { const tx = db.transaction('t', 'readwrite'); tx.objectStore('t').put({ id: Date.now() + '-' + n, name: f.name.replace(/\.[^.]+$/, ''), blob: f, at: Date.now() + n }); tx.oncomplete = res; tx.onerror = res; }); n++; }
+  await myMusLoad(); return n;
+}
+async function myMusDel(id) { const db = await myMusDb(); await new Promise((res) => { const tx = db.transaction('t', 'readwrite'); tx.objectStore('t').delete(id); tx.oncomplete = res; tx.onerror = res; }); await myMusLoad(); }
+if (typeof indexedDB !== 'undefined') try { myMusLoad(); } catch (e) { /* */ }
+function myMusTick(on) {
+  if (!on) { if (MYMUS.el && !MYMUS.el.paused) MYMUS.el.pause(); return; }
+  if (!MYMUS.loaded) { myMusLoad(); return; }
+  if (!MYMUS.list.length) return;
+  if (!MYMUS.el) { MYMUS.el = new Audio(); MYMUS.el.addEventListener('ended', () => { MYMUS.i = (MYMUS.i + 1) % MYMUS.list.length; myMusPlay(); }); }
+  MYMUS.el.volume = clamp(musVol(), 0, 1);
+  if (!MYMUS.el.src) myMusPlay(); else if (MYMUS.el.paused) MYMUS.el.play().catch(() => {});
+}
+function myMusPlay(i) {
+  if (i != null) MYMUS.i = i; const tr = MYMUS.list[MYMUS.i % MYMUS.list.length]; if (!tr || !MYMUS.el) return;
+  if (MYMUS.url) URL.revokeObjectURL(MYMUS.url); MYMUS.url = URL.createObjectURL(tr.blob); MYMUS.el.src = MYMUS.url; MYMUS.el.play().catch(() => {});
+}
+function viewMyMusic() {
+  return `<div class="mymus"><div class="row wrap" style="gap:8px;align-items:center"><button class="btn" data-a="myMusUp">📤 Enviar minhas músicas</button><span class="muted" style="font-size:12px">pede o código de upload · os arquivos ficam só neste aparelho</span></div>
+    ${MYMUS.list.length ? `<div class="col" style="gap:4px;margin-top:8px">${MYMUS.list.map((tr, i) => `<div class="row" style="gap:8px;align-items:center"><button class="btn sm" data-a="myMusPick" data-i="${i}">${MYMUS.el && !MYMUS.el.paused && MYMUS.i === i ? '⏸' : '▶'}</button><span class="grow" style="font-size:13px">${esc(tr.name)}</span><button class="btn sm" data-a="myMusDel" data-id="${esc(tr.id)}" aria-label="Remover">✕</button></div>`).join('')}</div>` : `<div class="muted" style="font-size:12px;margin-top:6px">${MYMUS.loaded ? 'Nenhuma música enviada ainda.' : 'Carregando…'}</div>`}</div>`;
+}
+act('myMusUp', () => {
+  openModal(modalShell('Código de upload', `<p class="muted" style="margin-top:0">Digite o código para liberar o envio de músicas.</p><input id="mymus-code" class="input" type="password" autocomplete="off" placeholder="código" style="width:100%">`,
+    `<button class="btn" data-a="closeModal">Cancelar</button><button class="btn primary" data-a="myMusCode">Liberar</button>`), { size: 'narrow' });
+  setTimeout(() => { const i = document.getElementById('mymus-code'); if (i) { i.focus(); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ACT.myMusCode(); }); } }, 50);
+});
+act('myMusCode', () => {
+  const i = document.getElementById('mymus-code'), v = i ? strip(i.value).replace(/[^a-z]/g, '') : '';
+  if (v !== MYMUS_CODE) { toast('Código errado.', true); if (i) { i.value = ''; i.focus(); } return; }
+  closeModal();
+  const f = document.createElement('input'); f.type = 'file'; f.accept = 'audio/*'; f.multiple = true;
+  f.onchange = async () => { const n = await myMusAdd([...f.files]); toast(n ? `🎵 ${n} ${n === 1 ? 'música enviada' : 'músicas enviadas'}. Escolha “Minhas músicas”.` : 'Nenhum arquivo de áudio reconhecido.', !n); if (n) { UIPREF.music = 'mine'; saveUIPref(); musStart(); } refreshModal(); };
+  f.click();
+});
+act('myMusPick', (el) => { const i = +el.dataset.i; UIPREF.music = 'mine'; saveUIPref(); musStart(); myMusTick(true); if (MYMUS.el && !MYMUS.el.paused && MYMUS.i === i) MYMUS.el.pause(); else myMusPlay(i); setTimeout(refreshModal, 150); });
+act('myMusDel', async (el) => { await myMusDel(el.dataset.id); if (MYMUS.el) { MYMUS.el.pause(); MYMUS.el.removeAttribute('src'); } refreshModal(); });
 // the 🎵 button: next style, and after the last one, silence
 act('musicCycle', () => {
-  const ks = MUSIC_STYLES.map((x) => x[0]), cur = musPref(), nx = ks[(ks.indexOf(cur) + 1) % ks.length];
+  const ks = MUSIC_STYLES.map((x) => x[0]).filter((k) => k !== 'mine' || MYMUS.list.length), cur = musPref(), nx = ks[(ks.indexOf(cur) + 1) % ks.length];
   UIPREF.music = nx; saveUIPref(); musStart();
   toast(nx === 'off' ? 'Música desligada' : `🎵 ${(MUSIC_STYLES.find((x) => x[0] === nx) || [0, ''])[1]}`);
   document.querySelectorAll('.mus-btn').forEach((b) => { b.textContent = nx === 'off' ? '🔇' : '🎵'; b.classList.toggle('off', nx === 'off'); });
@@ -8562,11 +8651,472 @@ const NAV_ICONS = { central: '⌂', inbox: '✉', squad: '👥', transfers: '⇄
 let UI_LASTVIEW = '';
 
 // ------------------------------------------------------------------ start
+/* ===================== contas (neste aparelho) + lista de acesso (whitelist / blacklist) ===================== */
+// Accounts live on this device (localStorage). The access lists come from access.json in the GitHub repo (so the owner can
+// change them for everyone) plus local edits made in the access admin. Client-side only: it keeps honest people out, it is
+// not a server-grade lock.
+const ACC_URL = 'https://raw.githubusercontent.com/lucc4lim4-bot/ultra-manager1/main/access.json';
+const ACC = (() => { try { return JSON.parse(localStorage.getItem('um-acc') || '{}') || {}; } catch (e) { return {}; } })();
+ACC.list = ACC.list || [];
+let ACC_SESS = (() => { try { return sessionStorage.getItem('um-sess') || ''; } catch (e) { return ''; } })();
+let ACCESS = (() => { try { return JSON.parse(localStorage.getItem('um-access') || 'null'); } catch (e) { return null; } })() || { mode: 'open', allow: [], deny: [] };
+const ACCESS_LOCAL = (() => { try { return JSON.parse(localStorage.getItem('um-access-local') || 'null'); } catch (e) { return null; } })() || { mode: '', allow: [], deny: [] };
+function accSave() { try { localStorage.setItem('um-acc', JSON.stringify(ACC)); } catch (e) { /* */ } }
+const accNorm = (s) => strip(String(s || '').trim());
+async function accFetchAccess() {
+  try {
+    const r = await fetch(ACC_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); ACCESS = { mode: j.mode === 'whitelist' ? 'whitelist' : 'open', allow: (j.allow || []).map(String), deny: (j.deny || []).map(String) }; try { localStorage.setItem('um-access', JSON.stringify(ACCESS)); } catch (e) { /* */ } }
+  } catch (e) { /* offline: keep the last copy */ }
+  return ACCESS;
+}
+function accRules() {
+  const L = ACCESS_LOCAL;
+  return { mode: L.mode || ACCESS.mode || 'open', allow: [...(ACCESS.allow || []), ...(L.allow || [])].map(accNorm).filter(Boolean), deny: [...(ACCESS.deny || []), ...(L.deny || [])].map(accNorm).filter(Boolean) };
+}
+function accCheck(a) {
+  if (!a) return { ok: false, why: '' };
+  const R = accRules(), keys = [accNorm(a.u), accNorm(a.e)].filter(Boolean);
+  if (keys.some((k) => R.deny.includes(k))) return { ok: false, why: 'deny' };
+  if (R.mode === 'whitelist' && !keys.some((k) => R.allow.includes(k))) return { ok: false, why: 'wl' };
+  return { ok: true };
+}
+function accCur() { return ACC.list.find((a) => a.u === ACC_SESS) || null; }
+function accOK() { const a = accCur(); return !!a && accCheck(a).ok; }
+async function accHash(s) {
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('um:' + s)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+  catch (e) { let h = 2166136261; for (const ch of 'um:' + s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(16); }
+}
+function accEnter(a) { ACC_SESS = a.u; try { sessionStorage.setItem('um-sess', a.u); } catch (e) { /* */ } ACC.last = a.u; a.seen = Date.now(); accSave(); UI.acc = null; if (UI.screen === 'login') UI.screen = 'start'; render(); toast(`Bem-vindo, ${a.u}!`); }
+function viewLogin() {
+  const A = UI.acc || (UI.acc = { mode: ACC.list.length ? 'pick' : 'new', msg: '' });
+  const blocked = (a) => { const c = accCheck(a); return c.ok ? '' : c.why === 'deny' ? 'bloqueado' : 'fora da lista'; };
+  const head = `<div class="login-brand"><div class="logo-mark">UM</div><div class="title-xl" style="font-size:clamp(34px,6vw,64px)">ULTRA<span class="b">MANAGER</span></div></div>`;
+  let body;
+  if (A.mode === 'new') {
+    body = `<h2 class="disp" style="margin:0 0 4px">Criar conta</h2><p class="muted" style="margin:0 0 14px">Só o nome de usuário é obrigatório. E-mail e senha são opcionais.</p>
+      <div class="field"><label for="acc-u">Nome de usuário</label><input id="acc-u" class="input" maxlength="20" autocomplete="username" placeholder="ex.: lucas10"></div>
+      <div class="field"><label for="acc-e">E-mail <span class="muted">(opcional)</span></label><input id="acc-e" class="input" type="email" autocomplete="email" placeholder="voce@email.com"></div>
+      <div class="field"><label for="acc-p">Senha <span class="muted">(opcional)</span></label><input id="acc-p" class="input" type="password" autocomplete="new-password" placeholder="deixe em branco para entrar sem senha"></div>
+      <div class="row wrap" style="gap:8px;margin-top:12px">${ACC.list.length ? '<button class="btn" data-a="accMode" data-v="pick">Voltar</button>' : ''}<span class="grow"></span><button class="btn primary" data-a="accCreate">Criar conta e entrar</button></div>`;
+  } else if (A.mode === 'pass') {
+    const a = ACC.list.find((x) => x.u === A.u);
+    body = `<h2 class="disp" style="margin:0 0 12px">Entrar como ${esc(a ? a.u : '')}</h2><div class="field"><label for="acc-pw">Senha</label><input id="acc-pw" class="input" type="password" autocomplete="current-password"></div>
+      <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn" data-a="accMode" data-v="pick">Voltar</button><span class="grow"></span><button class="btn primary" data-a="accLogin">Entrar</button></div>`;
+  } else {
+    body = `<h2 class="disp" style="margin:0 0 12px">Quem está jogando?</h2><div class="col" style="gap:8px">${ACC.list.map((a) => { const b = blocked(a); return `<button class="acc-card ${b ? 'blk' : ''}" data-a="accPick" data-u="${esc(a.u)}" ${b ? 'disabled' : ''}><span class="acc-ava">${esc(a.u[0].toUpperCase())}</span><span class="grow"><b>${esc(a.u)}</b><small>${a.e ? esc(a.e) : 'sem e-mail'}${a.h ? ' · 🔒 com senha' : ''}${b ? ` · ${b}` : ''}</small></span><span>›</span></button>`; }).join('')}</div>
+      <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn" data-a="accMode" data-v="new">＋ Criar outra conta</button></div>`;
+  }
+  return `<div class="login"><canvas class="start-fx" aria-hidden="true"></canvas><div class="login-box">${head}<div class="panel login-panel">${body}${A.msg ? `<div class="login-msg">${esc(A.msg)}</div>` : ''}</div>
+    <button class="btn sm ghost login-adm" data-a="accAdmin">🔐 Acesso</button></div></div>`;
+}
+act('accMode', (el) => { UI.acc = { mode: el.dataset.v, msg: '' }; render(); });
+act('accCreate', async () => {
+  const u = ($('#acc-u').value || '').trim(), e = ($('#acc-e').value || '').trim(), p = $('#acc-p').value || '';
+  const err = (m) => { UI.acc.msg = m; render(); };
+  if (u.length < 3) return err('O nome de usuário precisa de pelo menos 3 letras.');
+  if (!/^[\p{L}\p{N}_.\- ]+$/u.test(u)) return err('Use só letras, números, ponto, traço ou espaço no nome.');
+  if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return err('E-mail inválido (ou deixe em branco).');
+  if (ACC.list.some((a) => accNorm(a.u) === accNorm(u))) return err('Já existe uma conta com esse nome neste aparelho.');
+  await accFetchAccess();
+  const a = { u, e, h: p ? await accHash(p) : '', at: Date.now() }, c = accCheck(a);
+  if (!c.ok) return err(c.why === 'deny' ? 'Este usuário está bloqueado pelo administrador.' : 'Este usuário não está na lista de quem pode entrar. Peça ao administrador para liberar.');
+  ACC.list.push(a); accSave(); accEnter(a);
+});
+act('accPick', async (el) => {
+  const a = ACC.list.find((x) => x.u === el.dataset.u); if (!a) return;
+  await accFetchAccess();
+  const c = accCheck(a); if (!c.ok) { UI.acc.msg = c.why === 'deny' ? 'Este usuário está bloqueado.' : 'Este usuário não está na whitelist.'; render(); return; }
+  if (a.h) { UI.acc = { mode: 'pass', u: a.u, msg: '' }; render(); setTimeout(() => { const i = $('#acc-pw'); if (i) { i.focus(); i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ACT.accLogin(); }); } }, 30); return; }
+  accEnter(a);
+});
+act('accLogin', async () => {
+  const a = ACC.list.find((x) => x.u === UI.acc.u); if (!a) return;
+  if ((await accHash($('#acc-pw').value || '')) !== a.h) { UI.acc.msg = 'Senha errada.'; render(); return; }
+  accEnter(a);
+});
+act('accLogout', () => { ACC_SESS = ''; try { sessionStorage.removeItem('um-sess'); } catch (e) { /* */ } UI.acc = null; UI.screen = 'start'; closeAllModals(); render(); });
+// the access admin (same code as the money admin): whitelist / blacklist, kept on this device and exportable to access.json
+act('accAdmin', () => {
+  UI.aad = UI.aad || { ok: false };
+  openModal(() => {
+    const D = UI.aad;
+    if (!D.ok) return modalShell('🔐 Lista de acesso', `<p class="muted" style="margin:0 0 12px">Código do administrador.</p><input id="aad-code" class="input" type="password" style="width:100%"><div id="aad-msg" class="muted" style="margin-top:6px"></div>`,
+      '<button class="btn" data-a="closeModal">Fechar</button><button class="btn primary" data-a="aadCheck">Entrar</button>');
+    const R = accRules(), L = ACCESS_LOCAL, mode = L.mode || ACCESS.mode || 'open';
+    const json = JSON.stringify({ mode, allow: [...new Set([...(ACCESS.allow || []), ...(L.allow || [])])], deny: [...new Set([...(ACCESS.deny || []), ...(L.deny || [])])] }, null, 2);
+    return modalShell('🔐 Lista de acesso', `<div class="row wrap" style="gap:8px;align-items:center"><span class="muted">Quem pode entrar:</span>${[['open', 'Todos (menos a blacklist)'], ['whitelist', 'Só a whitelist']].map(([k, l]) => `<button class="btn sm ${mode === k ? 'primary' : ''}" data-a="aadMode" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="grid g2" style="gap:12px;margin-top:12px"><div><label class="muted up" style="font-size:11px">✅ Whitelist (um usuário ou e-mail por linha)</label><textarea id="aad-allow" class="input" rows="7" style="width:100%">${esc([...new Set([...(ACCESS.allow || []), ...(L.allow || [])])].join('\n'))}</textarea></div>
+        <div><label class="muted up" style="font-size:11px">⛔ Blacklist (bloqueados)</label><textarea id="aad-deny" class="input" rows="7" style="width:100%">${esc([...new Set([...(ACCESS.deny || []), ...(L.deny || [])])].join('\n'))}</textarea></div></div>
+      <p class="muted" style="font-size:12px">Salvar aplica neste aparelho na hora. Para valer para <b>todo mundo</b>, copie o JSON e cole no arquivo <code>access.json</code> do repositório (botão “Editar no GitHub”). As contas ficam em cada aparelho; a lista vale para o nome de usuário e o e-mail.</p>
+      <details><summary class="muted" style="cursor:pointer">access.json atual</summary><pre class="aad-json">${esc(json)}</pre></details>
+      <div class="muted" style="font-size:12px;margin-top:8px">Contas neste aparelho: ${ACC.list.map((a) => esc(a.u)).join(', ') || 'nenhuma'} · regras ativas: ${R.allow.length} liberados, ${R.deny.length} bloqueados</div>`,
+      `<button class="btn" data-a="closeModal">Fechar</button><button class="btn" data-a="aadCopy">📋 Copiar JSON</button><a class="btn" href="https://github.com/lucc4lim4-bot/ultra-manager1/edit/main/access.json" target="_blank" rel="noopener">Editar no GitHub</a><button class="btn primary" data-a="aadSave">Salvar</button>`);
+  }, { size: 'wide' });
+  setTimeout(() => { const i = $('#aad-code'); if (i) { i.focus(); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ACT.aadCheck(); }); } }, 40);
+});
+act('aadCheck', () => { if (($('#aad-code').value || '').trim() === ADMIN_CODE) { UI.aad.ok = true; refreshModal(); } else { const m = $('#aad-msg'); if (m) m.textContent = 'Código incorreto.'; } });
+act('aadMode', (el) => { ACCESS_LOCAL.mode = el.dataset.v; try { localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); } catch (e) { /* */ } refreshModal(); });
+act('aadSave', () => {
+  const lines = (id) => ($(id).value || '').split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  ACCESS_LOCAL.allow = lines('#aad-allow'); ACCESS_LOCAL.deny = lines('#aad-deny');
+  // the local copy now holds the whole list: drop the repo ones that were removed here
+  ACCESS.allow = ACCESS.allow.filter((x) => ACCESS_LOCAL.allow.includes(x)); ACCESS.deny = ACCESS.deny.filter((x) => ACCESS_LOCAL.deny.includes(x));
+  try { localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); localStorage.setItem('um-access', JSON.stringify(ACCESS)); } catch (e) { /* */ }
+  toast('Lista de acesso salva neste aparelho.'); refreshModal();
+  if (!accOK()) { ACC_SESS = ''; UI.screen = 'start'; closeAllModals(); render(); }
+});
+act('aadCopy', async () => {
+  const L = ACCESS_LOCAL, j = JSON.stringify({ mode: L.mode || ACCESS.mode || 'open', allow: [...new Set([...(ACCESS.allow || []), ...(L.allow || [])])], deny: [...new Set([...(ACCESS.deny || []), ...(L.deny || [])])] }, null, 2);
+  try { await navigator.clipboard.writeText(j); toast('JSON copiado. Cole no access.json do GitHub.'); } catch (e) { toast('Não deu para copiar; abra “access.json atual” e copie à mão.', true); }
+});
+if (typeof window !== 'undefined') accFetchAccess().then(() => { if (UI.screen && ACC_SESS && !accOK()) render(); });
+
+/* ===================== Draft das Copas (inspirado no 7 a 0): sorteie seleções históricas, monte 11 e tente ganhar a Copa ===================== */
+// flags drawn by the game: [name, stripes colours, vertical?]
+const WCF = {
+  BRA: ['Brasil', ['#009c3b', '#ffdf00', '#009c3b'], 0], ARG: ['Argentina', ['#74acdf', '#ffffff', '#74acdf'], 0], GER: ['Alemanha', ['#111111', '#dd0000', '#ffce00'], 0],
+  ITA: ['Itália', ['#009246', '#ffffff', '#ce2b37'], 1], FRA: ['França', ['#0055a4', '#ffffff', '#ef4135'], 1], ESP: ['Espanha', ['#aa151b', '#f1bf00', '#aa151b'], 0],
+  NED: ['Holanda', ['#ae1c28', '#ffffff', '#21468b'], 0], ENG: ['Inglaterra', ['#ffffff', '#cf081f', '#ffffff'], 1], URU: ['Uruguai', ['#ffffff', '#0038a8', '#ffffff'], 0],
+  HUN: ['Hungria', ['#ce2939', '#ffffff', '#477050'], 0], POR: ['Portugal', ['#006600', '#ff0000', '#ff0000'], 1], CRO: ['Croácia', ['#ff0000', '#ffffff', '#171796'], 0],
+  BEL: ['Bélgica', ['#111111', '#fdda24', '#ef3340'], 1], COL: ['Colômbia', ['#fcd116', '#003893', '#ce1126'], 0], MAR: ['Marrocos', ['#c1272d', '#006233', '#c1272d'], 0],
+  MEX: ['México', ['#006847', '#ffffff', '#ce1126'], 1], KOR: ['Coreia do Sul', ['#ffffff', '#cd2e3a', '#0047a0'], 0], JPN: ['Japão', ['#ffffff', '#bc002d', '#ffffff'], 0],
+  SEN: ['Senegal', ['#00853f', '#fdef42', '#e31b23'], 1],
+};
+function wcFlag(c, w = 22) {
+  const f = WCF[c]; if (!f) return '';
+  const [n, s, v] = f, h = Math.round(w * 0.68);
+  const bands = s.map((col, i) => v ? `<rect x="${i * 10}" y="0" width="10" height="21" fill="${col}"/>` : `<rect x="0" y="${i * 7}" width="30" height="7" fill="${col}"/>`).join('');
+  return `<svg class="wcf" width="${w}" height="${h}" viewBox="0 0 30 21" aria-label="${esc(n)}"><clipPath id="wcf${c}"><rect width="30" height="21" rx="3"/></clipPath><g clip-path="url(#wcf${c})">${bands}</g></svg>`;
+}
+// squads: country, year, 'Name:POS:OVR' (positions: GOL LD ZAG LE VOL MC MEI PD PE ATA). Ratings are the game's own estimate.
+const WC_SQUADS = [
+  ['URU', 1950, 'Máspoli:GOL:84|Matías González:ZAG:82|Tejera:ZAG:78|Gambetta:VOL:79|Obdulio Varela:VOL:89|Rodríguez Andrade:MC:80|Julio Pérez:MC:78|Ghiggia:PD:87|Míguez:ATA:84|Schiaffino:MEI:90|Morán:PE:76'],
+  ['HUN', 1954, 'Grosics:GOL:86|Buzánszky:LD:78|Lóránt:ZAG:80|Lantos:LE:79|Zakariás:VOL:78|Bozsik:MC:88|Budai:PD:80|Hidegkuti:MEI:89|Kocsis:ATA:90|Puskás:ATA:94|Czibor:PE:86'],
+  ['BRA', 1958, 'Gilmar:GOL:84|Djalma Santos:LD:86|Bellini:ZAG:82|Orlando:ZAG:80|Nílton Santos:LE:88|Zito:VOL:82|Didi:MC:91|Garrincha:PD:93|Vavá:ATA:85|Pelé:ATA:92|Zagallo:PE:82'],
+  ['ENG', 1966, 'Gordon Banks:GOL:89|George Cohen:LD:80|Jack Charlton:ZAG:82|Bobby Moore:ZAG:89|Ray Wilson:LE:80|Nobby Stiles:VOL:80|Alan Ball:MC:83|Martin Peters:MC:83|Bobby Charlton:MEI:91|Roger Hunt:ATA:81|Geoff Hurst:ATA:86'],
+  ['POR', 1966, 'José Pereira:GOL:77|Festa:LD:75|Vicente:ZAG:79|Germano:ZAG:78|Hilário:LE:78|Jaime Graça:MC:80|Coluna:MC:86|José Augusto:PD:81|Eusébio:ATA:93|José Torres:ATA:82|Simões:PE:82'],
+  ['BRA', 1970, 'Félix:GOL:76|Carlos Alberto:LD:89|Brito:ZAG:80|Piazza:ZAG:80|Everaldo:LE:78|Clodoaldo:VOL:84|Gérson:MC:89|Rivellino:MEI:90|Jairzinho:PD:90|Tostão:ATA:88|Pelé:MEI:96'],
+  ['GER', 1974, 'Sepp Maier:GOL:89|Berti Vogts:LD:84|Beckenbauer:ZAG:94|Schwarzenbeck:ZAG:80|Paul Breitner:LE:87|Bonhof:VOL:83|Uli Hoeness:MC:84|Overath:MEI:86|Grabowski:PD:82|Gerd Müller:ATA:93|Hölzenbein:PE:80'],
+  ['NED', 1974, 'Jongbloed:GOL:74|Suurbier:LD:80|Arie Haan:ZAG:82|Rijsbergen:ZAG:78|Ruud Krol:LE:87|Wim Jansen:VOL:80|Neeskens:MC:87|Van Hanegem:MC:84|Johnny Rep:PD:82|Johan Cruyff:ATA:95|Rensenbrink:PE:86'],
+  ['ARG', 1978, 'Fillol:GOL:85|Olguín:LD:76|Passarella:ZAG:87|Galván:ZAG:77|Tarantini:LE:78|Gallego:VOL:79|Ardiles:MC:84|Bertoni:PD:80|Kempes:ATA:90|Luque:ATA:83|Houseman:PE:79'],
+  ['BRA', 1982, 'Valdir Peres:GOL:74|Leandro:LD:84|Oscar:ZAG:82|Luizinho:ZAG:80|Júnior:LE:88|Toninho Cerezo:VOL:85|Falcão:MC:90|Sócrates:MEI:91|Zico:MEI:93|Éder:PE:84|Serginho Chulapa:ATA:77'],
+  ['ITA', 1982, 'Dino Zoff:GOL:88|Gentile:LD:85|Scirea:ZAG:90|Collovati:ZAG:80|Cabrini:LE:85|Oriali:VOL:80|Tardelli:MC:86|Antognoni:MEI:85|Bruno Conti:PD:84|Graziani:ATA:78|Paolo Rossi:ATA:89'],
+  ['ARG', 1986, 'Pumpido:GOL:78|Cuciuffo:LD:76|Ruggeri:ZAG:84|José Luis Brown:ZAG:79|Olarticoechea:LE:76|Batista:VOL:79|Giusti:MC:78|Héctor Enrique:MC:79|Burruchaga:MEI:84|Maradona:MEI:97|Valdano:ATA:86'],
+  ['GER', 1990, 'Illgner:GOL:82|Berthold:LD:80|Kohler:ZAG:85|Augenthaler:ZAG:83|Brehme:LE:87|Buchwald:VOL:83|Matthäus:MC:93|Hässler:MEI:84|Littbarski:MEI:84|Völler:ATA:87|Klinsmann:ATA:88'],
+  ['ITA', 1990, 'Zenga:GOL:87|Bergomi:LD:85|Baresi:ZAG:91|Ferri:ZAG:82|Paolo Maldini:LE:88|De Napoli:VOL:79|Ancelotti:MC:82|Giannini:MEI:84|Donadoni:PD:85|Roberto Baggio:MEI:88|Schillaci:ATA:84|Vialli:ATA:84'],
+  ['BRA', 1994, 'Taffarel:GOL:85|Jorginho:LD:85|Aldair:ZAG:85|Márcio Santos:ZAG:81|Branco:LE:81|Mauro Silva:VOL:84|Dunga:VOL:84|Mazinho:MC:80|Zinho:MEI:80|Bebeto:ATA:87|Romário:ATA:93'],
+  ['FRA', 1998, 'Barthez:GOL:87|Thuram:LD:88|Desailly:ZAG:88|Laurent Blanc:ZAG:87|Lizarazu:LE:86|Deschamps:VOL:85|Petit:MC:84|Karembeu:MC:80|Zidane:MEI:93|Djorkaeff:MEI:84|Henry:PE:82|Guivarc\'h:ATA:72'],
+  ['BRA', 2002, 'Marcos:GOL:84|Cafu:LD:88|Lúcio:ZAG:86|Roque Júnior:ZAG:80|Edmílson:ZAG:81|Roberto Carlos:LE:89|Gilberto Silva:VOL:83|Kléberson:MC:79|Ronaldinho:MEI:89|Rivaldo:MEI:90|Ronaldo:ATA:94'],
+  ['KOR', 2002, 'Lee Woon-jae:GOL:78|Song Chong-gug:LD:77|Hong Myung-bo:ZAG:81|Choi Jin-cheul:ZAG:76|Kim Tae-young:ZAG:75|Lee Young-pyo:LE:78|Kim Nam-il:VOL:76|Yoo Sang-chul:MC:78|Park Ji-sung:PD:80|Seol Ki-hyeon:ATA:77|Ahn Jung-hwan:ATA:79'],
+  ['SEN', 2002, 'Tony Sylva:GOL:76|Ferdinand Coly:LD:75|Lamine Diatta:ZAG:76|Pape Malick Diop:ZAG:74|Omar Daf:LE:74|Aliou Cissé:VOL:76|Papa Bouba Diop:MC:79|Salif Diao:MC:77|Khalilou Fadiga:PE:80|Henri Camara:ATA:76|El Hadji Diouf:ATA:82'],
+  ['BRA', 2006, 'Dida:GOL:84|Cafu:LD:83|Lúcio:ZAG:87|Juan:ZAG:84|Roberto Carlos:LE:84|Emerson:VOL:82|Zé Roberto:MC:84|Kaká:MEI:90|Ronaldinho:MEI:92|Robinho:PE:82|Adriano:ATA:86|Ronaldo:ATA:86'],
+  ['ITA', 2006, 'Buffon:GOL:93|Zambrotta:LD:87|Cannavaro:ZAG:92|Materazzi:ZAG:82|Grosso:LE:80|Gattuso:VOL:85|Pirlo:MC:90|Perrotta:MC:79|Camoranesi:PD:82|Totti:MEI:88|Del Piero:ATA:86|Luca Toni:ATA:85'],
+  ['FRA', 2006, 'Barthez:GOL:82|Sagnol:LD:82|Thuram:ZAG:86|Gallas:ZAG:84|Abidal:LE:82|Makélélé:VOL:87|Vieira:MC:87|Ribéry:PD:84|Malouda:PE:82|Zidane:MEI:90|Henry:ATA:91'],
+  ['POR', 2006, 'Ricardo:GOL:81|Miguel:LD:80|Ricardo Carvalho:ZAG:87|Fernando Meira:ZAG:80|Nuno Valente:LE:77|Costinha:VOL:79|Maniche:MC:83|Deco:MEI:88|Figo:PD:86|Cristiano Ronaldo:PE:86|Pauleta:ATA:81'],
+  ['ESP', 2010, 'Casillas:GOL:91|Sergio Ramos:LD:87|Piqué:ZAG:86|Puyol:ZAG:88|Capdevila:LE:80|Busquets:VOL:86|Xabi Alonso:MC:87|Xavi:MC:92|Iniesta:MEI:91|Pedro:PE:80|David Villa:ATA:89|Fernando Torres:ATA:85'],
+  ['NED', 2010, 'Stekelenburg:GOL:80|Van der Wiel:LD:78|Heitinga:ZAG:79|Mathijsen:ZAG:79|Van Bronckhorst:LE:81|Nigel de Jong:VOL:82|Van Bommel:VOL:82|Sneijder:MEI:90|Robben:PD:89|Kuyt:PE:81|Van Persie:ATA:86'],
+  ['URU', 2010, 'Muslera:GOL:79|Maxi Pereira:LD:79|Lugano:ZAG:82|Godín:ZAG:82|Fucile:LE:76|Arévalo Ríos:VOL:79|Diego Pérez:VOL:77|Álvaro Pereira:LE:78|Cavani:PD:85|Forlán:ATA:89|Luis Suárez:ATA:87'],
+  ['GER', 2014, 'Neuer:GOL:92|Lahm:LD:89|Boateng:ZAG:86|Hummels:ZAG:87|Höwedes:LE:80|Schweinsteiger:VOL:87|Khedira:MC:84|Toni Kroos:MC:88|Özil:MEI:87|Götze:MEI:83|Thomas Müller:ATA:87|Klose:ATA:82'],
+  ['ARG', 2014, 'Sergio Romero:GOL:78|Zabaleta:LD:82|Garay:ZAG:83|Demichelis:ZAG:79|Marcos Rojo:LE:79|Mascherano:VOL:86|Biglia:MC:80|Di María:PE:87|Messi:PD:94|Agüero:ATA:87|Higuaín:ATA:84'],
+  ['BRA', 2014, 'Júlio César:GOL:80|Daniel Alves:LD:83|Thiago Silva:ZAG:87|David Luiz:ZAG:84|Marcelo:LE:85|Luiz Gustavo:VOL:82|Fernandinho:VOL:82|Oscar:MEI:82|Hulk:PD:81|Neymar:PE:89|Fred:ATA:75'],
+  ['COL', 2014, 'Ospina:GOL:80|Zúñiga:LD:79|Mario Yepes:ZAG:79|Cristián Zapata:ZAG:79|Armero:LE:76|Carlos Sánchez:VOL:78|Abel Aguilar:MC:78|Cuadrado:PD:83|James Rodríguez:MEI:87|Teófilo Gutiérrez:ATA:78|Jackson Martínez:ATA:80'],
+  ['FRA', 2018, 'Lloris:GOL:86|Pavard:LD:79|Varane:ZAG:87|Umtiti:ZAG:84|Lucas Hernández:LE:81|Kanté:VOL:89|Pogba:MC:87|Matuidi:MC:82|Griezmann:MEI:89|Mbappé:PD:88|Giroud:ATA:81'],
+  ['CRO', 2018, 'Subašić:GOL:81|Vrsaljko:LD:80|Lovren:ZAG:81|Vida:ZAG:80|Strinić:LE:77|Brozović:VOL:83|Rakitić:MC:87|Modrić:MEI:92|Rebić:PD:80|Perišić:PE:84|Mandžukić:ATA:84'],
+  ['BEL', 2018, 'Courtois:GOL:89|Meunier:LD:79|Alderweireld:ZAG:86|Kompany:ZAG:84|Vertonghen:ZAG:85|Witsel:VOL:83|De Bruyne:MC:92|Carrasco:PE:79|Eden Hazard:PE:91|Mertens:PD:84|Lukaku:ATA:86'],
+  ['POR', 2018, 'Rui Patrício:GOL:84|Cédric:LD:78|Pepe:ZAG:84|José Fonte:ZAG:78|Raphaël Guerreiro:LE:81|William Carvalho:VOL:81|João Moutinho:MC:82|Bernardo Silva:MEI:85|Quaresma:PD:79|Gonçalo Guedes:PE:78|Cristiano Ronaldo:ATA:93'],
+  ['MEX', 2018, 'Ochoa:GOL:82|Layún:LD:76|Héctor Moreno:ZAG:80|Hugo Ayala:ZAG:77|Gallardo:LE:75|Guardado:VOL:79|Héctor Herrera:MC:81|Carlos Vela:PD:81|Hirving Lozano:PE:82|Javier Hernández:ATA:80'],
+  ['ARG', 2022, 'Emiliano Martínez:GOL:85|Molina:LD:80|Cristian Romero:ZAG:85|Otamendi:ZAG:81|Tagliafico:LE:79|Enzo Fernández:MC:83|De Paul:MC:83|Mac Allister:MC:82|Di María:PE:84|Messi:PD:93|Julián Álvarez:ATA:82|Lautaro Martínez:ATA:85'],
+  ['BRA', 2022, 'Alisson:GOL:89|Danilo:LD:80|Marquinhos:ZAG:87|Thiago Silva:ZAG:85|Alex Sandro:LE:79|Casemiro:VOL:89|Lucas Paquetá:MC:82|Neymar:MEI:89|Raphinha:PD:84|Vinícius Júnior:PE:89|Richarlison:ATA:83'],
+  ['MAR', 2022, 'Bounou:GOL:85|Hakimi:LD:85|Aguerd:ZAG:80|Saïss:ZAG:80|Mazraoui:LE:80|Amrabat:VOL:83|Ounahi:MC:79|Amallah:MC:77|Ziyech:PD:82|Boufal:PE:78|En-Nesyri:ATA:79'],
+  ['ENG', 2022, 'Pickford:GOL:82|Kyle Walker:LD:85|Stones:ZAG:84|Maguire:ZAG:81|Luke Shaw:LE:81|Declan Rice:VOL:85|Bellingham:MC:86|Henderson:MC:80|Saka:PD:85|Foden:PE:85|Harry Kane:ATA:89'],
+  ['JPN', 2022, 'Gonda:GOL:76|Tomiyasu:LD:80|Maya Yoshida:ZAG:77|Itakura:ZAG:78|Nagatomo:LE:74|Endo:VOL:80|Morita:MC:77|Kamada:MEI:80|Doan:PD:79|Mitoma:PE:81|Kubo:PD:80|Daizen Maeda:ATA:75'],
+].map(([c, y, s], i) => ({ i, c, y, pl: s.split('|').map((x) => { const [n, p, o] = x.split(':'); return { n, p, o: +o }; }) }));
+const DR_FORMS = {
+  '4-3-3': ['GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'MC', 'PD', 'ATA', 'PE'],
+  '4-4-2': ['GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'PD', 'PE', 'ATA', 'ATA'],
+  '4-2-3-1': ['GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'VOL', 'PD', 'MEI', 'PE', 'ATA'],
+  '3-5-2': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'LD', 'VOL', 'MC', 'MEI', 'LE', 'ATA', 'ATA'],
+};
+// where each slot sits on the little pitch (x %, y %), per formation
+const DR_XY = {
+  '4-3-3': [[50, 90], [85, 70], [62, 74], [38, 74], [15, 70], [50, 56], [70, 46], [30, 46], [82, 22], [50, 14], [18, 22]],
+  '4-4-2': [[50, 90], [85, 70], [62, 74], [38, 74], [15, 70], [40, 50], [60, 50], [86, 42], [14, 42], [62, 16], [38, 16]],
+  '4-2-3-1': [[50, 90], [85, 70], [62, 74], [38, 74], [15, 70], [60, 58], [40, 58], [82, 34], [50, 36], [18, 34], [50, 14]],
+  '3-5-2': [[50, 90], [72, 74], [50, 76], [28, 74], [88, 48], [50, 58], [68, 44], [32, 40], [12, 48], [62, 16], [38, 16]],
+};
+const DR_NEAR = { GOL: [], LD: ['LE', 'ZAG'], LE: ['LD', 'ZAG'], ZAG: ['VOL', 'LD', 'LE'], VOL: ['MC', 'ZAG'], MC: ['VOL', 'MEI'], MEI: ['MC', 'PD', 'PE', 'ATA'], PD: ['PE', 'MEI', 'ATA'], PE: ['PD', 'MEI', 'ATA'], ATA: ['PD', 'PE', 'MEI'] };
+function drFit(pp, slot) { // effective rating of a player in a slot
+  if (pp === slot) return 0;
+  if (pp === 'GOL' || slot === 'GOL') return -40;
+  const n = DR_NEAR[pp] || []; const k = n.indexOf(slot);
+  return k === 0 ? -3 : k > 0 ? -6 : -14;
+}
+const drPosPT = { GOL: 'Goleiro', LD: 'Lateral-dir.', LE: 'Lateral-esq.', ZAG: 'Zagueiro', VOL: 'Volante', MC: 'Meio-campo', MEI: 'Meia', PD: 'Ponta-dir.', PE: 'Ponta-esq.', ATA: 'Atacante' };
+const drSq = (i) => WC_SQUADS[i];
+const drLabel = (sq) => `${WCF[sq.c][0]} ${sq.y}`;
+act('openDraft', () => { UI.dr = { step: 'setup', form: '4-3-3', post: 'eq', mode: 'classic', slots: Array(11).fill(null), roll: null, pick: null, skips: 2, used: [] }; UI.screen = 'draft'; render(); });
+act('drBack', () => { UI.dr = null; UI.screen = 'start'; render(); });
+act('drSet', (el) => { UI.dr[el.dataset.k] = el.dataset.v; render(); });
+act('drStart', () => { const D = UI.dr; D.step = 'draft'; D.skips = D.mode === 'classic' ? 3 : 1; D.slots = Array(11).fill(null); D.used = []; D.roll = null; D.pick = null; render(); });
+function drRoll() {
+  const D = UI.dr, pool = WC_SQUADS.filter((s) => !D.used.includes(s.i) || D.used.length >= WC_SQUADS.length - 2);
+  const s = pool[Math.floor(Math.random() * pool.length)]; D.roll = s.i; D.used.push(s.i); D.pick = null; D.anim = Date.now();
+}
+act('drRoll', () => { drRoll(); render(); });
+act('drSkip', () => { const D = UI.dr; if (D.skips <= 0) return; D.skips--; drRoll(); render(); });
+act('drPick', (el) => { const D = UI.dr; D.pick = +el.dataset.k; render(); });
+act('drPlace', (el) => {
+  const D = UI.dr, k = +el.dataset.slot; if (D.pick == null || D.roll == null || D.slots[k]) return;
+  const sq = drSq(D.roll), p = sq.pl[D.pick];
+  D.slots[k] = { n: p.n, p: p.p, o: p.o, c: sq.c, y: sq.y };
+  D.roll = null; D.pick = null;
+  if (D.slots.every(Boolean)) { D.step = 'ready'; drBuildCup(); }
+  render();
+});
+function drTeamPower(slots, form) {
+  const pos = DR_FORMS[form];
+  const eff = slots.map((s, i) => s ? s.o + drFit(s.p, pos[i]) : 50);
+  const isDef = (p) => ['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p), isAtt = (p) => ['MEI', 'PD', 'PE', 'ATA', 'MC'].includes(p);
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  const def = avg(eff.filter((v, i) => isDef(pos[i]))), att = avg(eff.filter((v, i) => isAtt(pos[i]))), all = avg(eff);
+  return { att, def, all, eff };
+}
+function drOppPower(sq) {
+  const pl = sq.pl.slice().sort((a, b) => b.o - a.o).slice(0, 11), avg = (a) => a.reduce((x, y) => x + y.o, 0) / Math.max(1, a.length);
+  const d = pl.filter((p) => ['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p.p)), a = pl.filter((p) => !['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p.p));
+  return { att: avg(a.length ? a : pl), def: avg(d.length ? d : pl), all: avg(pl) };
+}
+function drPois(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L && k < 12); return k - 1; }
+function drMatch(A, B, postA, ko) {
+  const pa = postA === 'of' ? [1.15, 1.12] : postA === 'df' ? [0.88, 0.85] : [1, 1];
+  const la = 1.25 * Math.exp((A.att - B.def) / 18 + (A.all - B.all) / 18) * pa[0], lb = 1.25 * Math.exp((B.att - A.def) / 18 + (B.all - A.all) / 18) * pa[1];
+  let ga = drPois(la), gb = drPois(lb), pens = null;
+  if (ko && ga === gb) { ga += drPois(la * 0.3); gb += drPois(lb * 0.3); if (ga === gb) { let pa2 = 0, pb2 = 0; for (let i = 0; i < 5; i++) { pa2 += Math.random() < 0.76 ? 1 : 0; pb2 += Math.random() < 0.76 ? 1 : 0; } while (pa2 === pb2) { pa2 += Math.random() < 0.7 ? 1 : 0; pb2 += Math.random() < 0.7 ? 1 : 0; } pens = [pa2, pb2]; } }
+  return { ga, gb, pens };
+}
+function drBuildCup() {
+  const D = UI.dr, pool = WC_SQUADS.map((s) => s.i).sort(() => Math.random() - 0.5);
+  D.cup = { grp: pool.slice(0, 3), ko: pool.slice(3, 7), games: [], stage: 0, out: false, champ: false, table: null };
+}
+const DR_STAGES = ['1ª rodada', '2ª rodada', '3ª rodada', 'Oitavas de final', 'Quartas de final', 'Semifinal', 'Final'];
+act('drPlay', () => {
+  const D = UI.dr, C = D.cup; if (!C || C.out || C.champ) return;
+  const me = drTeamPower(D.slots, D.form), st = C.stage;
+  if (st < 3) {
+    const opp = drSq(C.grp[st]), r = drMatch(me, drOppPower(opp), D.post, false); C.games.push({ st, opp: opp.i, ...r });
+    if (st === 2) { // group table: the three other teams also play each other
+      const T = [{ k: 'me', pts: 0, gd: 0, gf: 0 }, ...C.grp.map((i) => ({ k: i, pts: 0, gd: 0, gf: 0 }))];
+      const add = (a, b, ga, gb) => { a.gf += ga; b.gf += gb; a.gd += ga - gb; b.gd += gb - ga; if (ga > gb) a.pts += 3; else if (gb > ga) b.pts += 3; else { a.pts++; b.pts++; } };
+      C.games.forEach((g) => add(T[0], T.find((x) => x.k === g.opp), g.ga, g.gb));
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) { const r2 = drMatch(drOppPower(drSq(C.grp[i])), drOppPower(drSq(C.grp[j])), 'eq', false); add(T[i + 1], T[j + 1], r2.ga, r2.gb); }
+      T.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || (a.k === 'me' ? -1 : 1) * 0);
+      C.table = T; const pos = T.findIndex((x) => x.k === 'me'); if (pos > 1) C.out = true;
+    }
+  } else {
+    const opp = drSq(C.ko[st - 3]), r = drMatch(me, drOppPower(opp), D.post, true); C.games.push({ st, opp: opp.i, ...r });
+    const won = r.pens ? r.pens[0] > r.pens[1] : r.ga > r.gb;
+    if (!won) C.out = true; else if (st === 6) C.champ = true;
+  }
+  C.stage++;
+  render();
+});
+act('drAgain', () => { const D = UI.dr; UI.dr = { step: 'setup', form: D.form, post: D.post, mode: D.mode, slots: Array(11).fill(null), roll: null, pick: null, skips: 2, used: [] }; render(); });
+act('drReplay', () => { drBuildCup(); render(); });
+function viewDraft() {
+  const D = UI.dr, classic = D.mode === 'classic';
+  const top = `<div class="md-top"><button class="btn" data-a="drBack">‹ Menu</button><div class="md-title"><span class="ic">🎲</span>Draft das Copas</div><span class="grow"></span>${D.step !== 'setup' ? `<span class="chip">${D.form} · ${({ df: 'Defensivo', eq: 'Equilibrado', of: 'Ofensivo' })[D.post]} · ${classic ? 'Clássico' : 'Almanaque'}</span>` : ''}</div>`;
+  if (D.step === 'setup') {
+    const seg = (k, opts) => `<div class="row wrap" style="gap:6px">${opts.map(([v, l, s]) => `<button class="btn ${D[k] === v ? 'primary' : ''}" data-a="drSet" data-k="${k}" data-v="${v}">${l}${s ? `<small class="muted" style="display:block;font-size:11px">${s}</small>` : ''}</button>`).join('')}</div>`;
+    return `<div class="page md-page">${top}<div class="panel md-hero"><h2 class="disp" style="margin:0">Monte uma seleção com craques de várias Copas e tente ser campeão</h2>
+      <p class="muted">A cada rodada o dado sorteia uma seleção histórica (${WC_SQUADS.length} elencos, de 1950 a 2022). Você escolhe <b>um</b> jogador dela e uma posição livre no seu time. Com 11 escalados, sua seleção joga a Copa: 3 jogos de grupo e 4 de mata-mata.</p></div>
+      <div class="grid g3" style="gap:12px"><div class="panel"><h3>Esquema</h3>${seg('form', Object.keys(DR_FORMS).map((f) => [f, f]))}</div>
+        <div class="panel"><h3>Postura</h3>${seg('post', [['df', 'Defensivo', 'sofre e marca menos'], ['eq', 'Equilibrado', ''], ['of', 'Ofensivo', 'marca e sofre mais']])}</div>
+        <div class="panel"><h3>Modo</h3>${seg('mode', [['classic', 'Clássico', 'mostra o overall · 3 pulos'], ['alm', 'Almanaque', 'sem overall · 1 pulo']])}</div></div>
+      <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn gold lg" data-a="drStart">🎲 Começar o draft</button></div></div>`;
+  }
+  const pos = DR_FORMS[D.form], xy = DR_XY[D.form], P = drTeamPower(D.slots, D.form);
+  const pickP = D.roll != null && D.pick != null ? drSq(D.roll).pl[D.pick] : null;
+  const pitch = `<div class="dr-pitch">${pos.map((sp, i) => { const s = D.slots[i], fit = pickP && !s ? drFit(pickP.p, sp) : null;
+    return `<button class="dr-slot ${s ? 'on' : ''} ${fit != null ? (fit === 0 ? 'ok' : fit > -7 ? 'meh' : 'bad') : ''}" style="left:${xy[i][0]}%;top:${xy[i][1]}%" data-a="drPlace" data-slot="${i}" ${s || !pickP ? 'disabled' : ''}>
+      <span class="dr-pos">${sp}</span>${s ? `<b>${esc(s.n)}</b><small>${wcFlag(s.c, 14)} ${s.y}${classic || D.step !== 'draft' ? ` · ${s.o + drFit(s.p, sp)}` : ''}</small>` : fit != null ? `<small>${classic ? pickP.o + fit : fit === 0 ? 'ideal' : fit > -7 ? 'improviso' : 'fora de posição'}</small>` : '<small>vago</small>'}</button>`; }).join('')}</div>`;
+  let side = '';
+  if (D.step === 'draft') {
+    const left = D.slots.filter((s) => !s).length;
+    if (D.roll == null) side = `<div class="panel dr-dice"><div class="dr-die">🎲</div><p class="muted">${11 - left} de 11 escalados</p><button class="btn gold lg" data-a="drRoll">Rolar o dado</button></div>`;
+    else {
+      const sq = drSq(D.roll), taken = new Set(D.slots.filter(Boolean).map((s) => s.n + s.y));
+      side = `<div class="panel dr-roll"><div class="dr-sq">${wcFlag(sq.c, 44)}<div><div class="disp" style="font-size:26px;font-weight:900">${esc(WCF[sq.c][0])}</div><div class="muted">Copa de ${sq.y}</div></div><span class="grow"></span>${D.skips > 0 ? `<button class="btn sm" data-a="drSkip">↻ Pular (${D.skips})</button>` : ''}</div>
+        <p class="muted" style="font-size:13px;margin:8px 0">${D.pick == null ? 'Escolha um jogador deste elenco.' : 'Agora toque numa posição livre no campo (verde = posição dele).'}</p>
+        <div class="col" style="gap:6px">${sq.pl.map((p, k) => { const dis = taken.has(p.n + sq.y) || !pos.some((sp, i) => !D.slots[i] && drFit(p.p, sp) > -20);
+          return `<button class="dr-pl ${D.pick === k ? 'sel' : ''}" data-a="drPick" data-k="${k}" ${dis ? 'disabled' : ''}><span class="dr-pp">${p.p}</span><span class="grow">${esc(p.n)}</span>${classic ? `<b class="dr-o">${p.o}</b>` : ''}</button>`; }).join('')}</div></div>`;
+    }
+  } else {
+    const C = D.cup, me = P;
+    const gl = (g) => { const o = drSq(g.opp), w = g.pens ? g.pens[0] > g.pens[1] : g.ga > g.gb, d = !g.pens && g.ga === g.gb;
+      return `<div class="dr-game ${w ? 'w' : d ? 'd' : 'l'}"><span class="muted" style="width:110px">${DR_STAGES[g.st]}</span><b>Seu time ${g.ga} × ${g.gb}</b><span>${wcFlag(o.c, 16)} ${esc(drLabel(o))}</span>${g.pens ? `<span class="chip">pên. ${g.pens[0]}–${g.pens[1]}</span>` : ''}</div>`; };
+    const next = !C.out && !C.champ ? (C.stage < 3 ? drSq(C.grp[C.stage]) : drSq(C.ko[C.stage - 3])) : null;
+    side = `<div class="panel"><h3>Sua Copa <span class="sub">força ${me.all.toFixed(1)} · ataque ${me.att.toFixed(1)} · defesa ${me.def.toFixed(1)}</span></h3>
+      <div class="col" style="gap:6px">${C.games.map(gl).join('') || '<div class="muted">A Copa vai começar.</div>'}</div>
+      ${C.table && C.stage === 3 ? `<div class="dr-table">${C.table.map((r, i) => `<div class="${r.k === 'me' ? 'me' : ''}"><span>${i + 1}º</span><span class="grow">${r.k === 'me' ? 'Seu time' : `${wcFlag(drSq(r.k).c, 14)} ${esc(drLabel(drSq(r.k)))}`}</span><b>${r.pts} pts</b><span class="muted">${r.gd > 0 ? '+' : ''}${r.gd}</span></div>`).join('')}</div>` : ''}
+      ${C.champ ? `<div class="dr-end champ">🏆 CAMPEÃO DO MUNDO!</div>` : C.out ? `<div class="dr-end">Eliminado ${C.stage <= 3 ? 'na fase de grupos' : `— ${DR_STAGES[C.stage - 1].toLowerCase()}`}.</div>` : ''}
+      <div class="row wrap" style="gap:8px;margin-top:12px">${next ? `<button class="btn gold lg grow" data-a="drPlay">▶ ${DR_STAGES[C.stage]}: ${wcFlag(next.c, 16)} ${esc(drLabel(next))}</button>` : `<button class="btn" data-a="drReplay">Jogar outra Copa com este time</button><button class="btn primary" data-a="drAgain">Novo draft</button>`}</div></div>`;
+  }
+  return `<div class="page md-page">${top}<div class="dr-wrap"><div class="dr-left">${pitch}${D.step === 'draft' ? '' : `<div class="muted" style="font-size:12px;margin-top:6px">Overall com o ajuste de posição.</div>`}</div><div class="dr-right">${side}</div></div></div>`;
+}
+
+/* ===================== Lenda Híbrida (inspirado no Copero): roube 1 atributo de 8 lendas e viva a carreira ===================== */
+const LG_ATTR = [['vel', 'Velocidade'], ['fin', 'Finalização'], ['pas', 'Passe'], ['dri', 'Drible'], ['def', 'Defesa'], ['fis', 'Físico'], ['cab', 'Cabeceio'], ['vis', 'Visão']];
+// legends: name, country, position, vel fin pas dri def fis cab vis (the game's own estimates)
+const LG_POOL = [
+  ['Pelé', 'BRA', 'ATA', 90, 97, 90, 95, 55, 85, 92, 93], ['Maradona', 'ARG', 'MEI', 86, 90, 93, 98, 40, 78, 70, 97], ['Messi', 'ARG', 'PD', 88, 94, 93, 97, 35, 68, 70, 96],
+  ['Cristiano Ronaldo', 'POR', 'ATA', 93, 96, 82, 89, 35, 90, 95, 83], ['Ronaldo Fenômeno', 'BRA', 'ATA', 97, 96, 80, 95, 30, 85, 78, 85], ['Zidane', 'FRA', 'MEI', 78, 84, 94, 95, 60, 85, 82, 96],
+  ['Cruyff', 'NED', 'ATA', 91, 90, 91, 95, 45, 75, 72, 96], ['Beckenbauer', 'GER', 'ZAG', 80, 70, 90, 84, 95, 82, 84, 93], ['Ronaldinho', 'BRA', 'MEI', 88, 88, 91, 97, 40, 80, 72, 94],
+  ['Garrincha', 'BRA', 'PD', 94, 84, 82, 98, 30, 70, 60, 85], ['Romário', 'BRA', 'ATA', 92, 97, 78, 92, 25, 66, 74, 86], ['Zico', 'BRA', 'MEI', 82, 92, 93, 92, 40, 70, 72, 95],
+  ['Roberto Carlos', 'BRA', 'LE', 95, 82, 84, 82, 82, 88, 70, 78], ['Cafu', 'BRA', 'LD', 92, 65, 80, 80, 85, 90, 70, 78], ['Paolo Maldini', 'ITA', 'LE', 85, 50, 80, 75, 97, 85, 88, 85],
+  ['Franco Baresi', 'ITA', 'ZAG', 78, 45, 80, 70, 97, 82, 88, 88], ['Cannavaro', 'ITA', 'ZAG', 85, 40, 72, 68, 96, 86, 85, 80], ['Thiago Silva', 'BRA', 'ZAG', 78, 45, 80, 68, 93, 82, 88, 84],
+  ['Virgil van Dijk', 'NED', 'ZAG', 86, 55, 78, 70, 94, 92, 93, 80], ['Gerd Müller', 'GER', 'ATA', 82, 98, 70, 80, 30, 80, 92, 78], ['Eusébio', 'POR', 'ATA', 94, 95, 80, 90, 35, 82, 82, 84],
+  ['Puskás', 'HUN', 'ATA', 82, 97, 88, 88, 35, 78, 80, 92], ['Di Stéfano', 'ARG', 'ATA', 86, 93, 89, 90, 65, 85, 84, 94], ['Xavi', 'ESP', 'MC', 72, 75, 98, 88, 65, 70, 55, 98],
+  ['Iniesta', 'ESP', 'MEI', 78, 80, 94, 95, 58, 68, 55, 96], ['Andrea Pirlo', 'ITA', 'MC', 65, 78, 97, 85, 62, 68, 60, 98], ['Kaká', 'BRA', 'MEI', 92, 88, 88, 90, 45, 82, 76, 90],
+  ['Rivaldo', 'BRA', 'MEI', 82, 92, 87, 91, 42, 82, 78, 89], ['Thierry Henry', 'FRA', 'ATA', 96, 93, 84, 91, 38, 82, 76, 88], ['Ronaldo Nazário 2002', 'BRA', 'ATA', 90, 96, 78, 92, 30, 82, 80, 84],
+  ['Mbappé', 'FRA', 'PE', 98, 92, 82, 92, 36, 82, 76, 84], ['Neymar', 'BRA', 'PE', 91, 88, 87, 96, 32, 64, 62, 89], ['Kanté', 'FRA', 'VOL', 82, 66, 82, 82, 92, 86, 70, 84],
+  ['Casemiro', 'BRA', 'VOL', 68, 72, 80, 72, 90, 90, 86, 80], ['Lothar Matthäus', 'GER', 'MC', 84, 85, 88, 84, 88, 88, 78, 90], ['Luka Modrić', 'CRO', 'MC', 80, 78, 92, 90, 72, 72, 60, 94],
+  ['Kevin De Bruyne', 'BEL', 'MC', 78, 87, 95, 86, 62, 78, 64, 96], ['Haaland', 'NOR', 'ATA', 92, 95, 68, 78, 40, 92, 88, 72], ['Lewandowski', 'POL', 'ATA', 80, 95, 80, 84, 42, 84, 90, 84],
+  ['Zlatan Ibrahimović', 'SWE', 'ATA', 75, 93, 84, 88, 35, 90, 90, 86], ['Didier Drogba', 'CIV', 'ATA', 85, 90, 72, 80, 40, 94, 92, 76], ['George Weah', 'LBR', 'ATA', 92, 90, 76, 88, 38, 88, 82, 80],
+  ['Lev Yashin', 'RUS', 'GOL', 60, 20, 70, 40, 95, 85, 85, 88], ['Gianluigi Buffon', 'ITA', 'GOL', 60, 20, 70, 40, 95, 86, 85, 88], ['Bobby Charlton', 'ENG', 'MEI', 84, 92, 90, 86, 50, 82, 72, 92],
+  ['Marta', 'BRA', 'MEI', 88, 90, 88, 94, 40, 74, 72, 90], ['Sócrates', 'BRA', 'MEI', 72, 86, 92, 84, 50, 78, 82, 96], ['Gabriel Batistuta', 'ARG', 'ATA', 82, 96, 70, 78, 35, 90, 90, 76],
+].map(([n, c, p, ...v]) => ({ n, c, p, v }));
+const LG_POS = { ATA: 'Centroavante', PD: 'Ponta-direita', PE: 'Ponta-esquerda', MEI: 'Meia', MC: 'Meio-campo', VOL: 'Volante', ZAG: 'Zagueiro', LD: 'Lateral-direito', LE: 'Lateral-esquerdo' };
+// how much each attribute counts in each position (vel fin pas dri def fis cab vis)
+const LG_W = { ATA: [15, 32, 5, 13, 0, 10, 15, 10], PD: [24, 16, 12, 26, 0, 8, 2, 12], PE: [24, 16, 12, 26, 0, 8, 2, 12], MEI: [10, 12, 24, 20, 3, 6, 0, 25], MC: [8, 8, 26, 14, 12, 10, 2, 20],
+  VOL: [6, 3, 18, 6, 30, 20, 8, 9], ZAG: [10, 0, 8, 2, 38, 20, 18, 4], LD: [24, 4, 14, 12, 24, 14, 2, 6], LE: [24, 4, 14, 12, 24, 14, 2, 6] };
+function lgOvr(v, pos) { const w = LG_W[pos] || LG_W.ATA, t = w.reduce((a, b) => a + b, 0); return Math.round(v.reduce((a, x, i) => a + x * w[i], 0) / t); }
+const LG_NATS = [['BRA', 'Brasil'], ['ARG', 'Argentina'], ['POR', 'Portugal'], ['ESP', 'Espanha'], ['FRA', 'França'], ['ITA', 'Itália'], ['GER', 'Alemanha'], ['ENG', 'Inglaterra'], ['NED', 'Holanda'], ['URU', 'Uruguai'], ['COL', 'Colômbia'], ['MEX', 'México'], ['USA', 'Estados Unidos'], ['JPN', 'Japão'], ['MAR', 'Marrocos'], ['SEN', 'Senegal'], ['NGA', 'Nigéria'], ['BEL', 'Bélgica'], ['CRO', 'Croácia']];
+const LG_NAT_STR = { BRA: 88, ARG: 88, FRA: 88, ESP: 87, GER: 86, ENG: 86, POR: 85, NED: 84, ITA: 84, BEL: 82, CRO: 81, URU: 80, COL: 79, MAR: 78, MEX: 77, SEN: 77, USA: 76, JPN: 77, NGA: 75 };
+// clubs by level (names as text): 1 small, 2 mid, 3 big domestic, 4 European giant, 5 the very top
+const LG_HOME = {
+  BRA: [['Ituano', 'Mirassol', 'Novorizontino', 'Juventude', 'Chapecoense', 'Ceará'], ['Bahia', 'Fortaleza', 'Athletico-PR', 'Botafogo', 'Vasco', 'Grêmio', 'Internacional', 'Cruzeiro'], ['Flamengo', 'Palmeiras', 'São Paulo', 'Corinthians', 'Santos', 'Atlético-MG']],
+  ARG: [['Lanús', 'Banfield', 'Talleres', 'Huracán'], ['Racing', 'Independiente', 'San Lorenzo', 'Estudiantes'], ['River Plate', 'Boca Juniors']],
+  POR: [['Rio Ave', 'Gil Vicente', 'Moreirense'], ['Braga', 'Vitória SC'], ['Benfica', 'Porto', 'Sporting']],
+  NED: [['Heerenveen', 'Utrecht', 'Twente'], ['AZ Alkmaar', 'Feyenoord'], ['Ajax', 'PSV']],
+  URU: [['Defensor', 'Danubio', 'Wanderers'], ['Liverpool-URU', 'River-URU'], ['Peñarol', 'Nacional']],
+};
+const LG_EU = [['Getafe', 'Bologna', 'Brighton', 'Freiburg', 'Lille', 'Torino', 'Mainz', 'Rennes', 'Villarreal'], ['Sevilla', 'Roma', 'Napoli', 'Lazio', 'Lyon', 'Marseille', 'Tottenham', 'Aston Villa', 'Leverkusen', 'Atalanta', 'Real Sociedad'], ['Juventus', 'Milan', 'Inter', 'Atlético de Madrid', 'Chelsea', 'Manchester United', 'Dortmund', 'Arsenal'], ['Real Madrid', 'Barcelona', 'Manchester City', 'Bayern', 'Liverpool', 'PSG']];
+const LG_LVL = [0, 64, 71, 77, 83, 87]; // a regular starter's rating at each club level
+function lgClubs(nat, lvl) { // level 1-3: home country (or a generic small club); 2-5 abroad in Europe
+  const H = LG_HOME[nat];
+  if (lvl <= 3 && H) return H[lvl - 1];
+  return LG_EU[clamp(lvl - 2, 0, 3)];
+}
+const lgPickClub = (nat, lvl, not) => { const L = lgClubs(nat, lvl).filter((c) => c !== not); return L[Math.floor(Math.random() * L.length)] || L[0]; };
+act('openLegend', () => { UI.lg = { step: 'steal', pool: LG_POOL.map((x, i) => i).sort(() => Math.random() - 0.5), round: 0, got: Array(8).fill(null), skips: 2, name: '', nat: 'BRA', pos: 'ATA', foot: 'D', num: 10 }; UI.screen = 'legend'; render(); });
+act('lgBack', () => { UI.lg = null; UI.screen = 'start'; render(); });
+act('lgSteal', (el) => {
+  const L = UI.lg, k = +el.dataset.k; if (L.got[k]) return;
+  const leg = LG_POOL[L.pool[L.round]]; L.got[k] = { v: leg.v[k], from: leg.n }; L.round++;
+  if (L.got.every(Boolean)) L.step = 'create';
+  render();
+});
+act('lgSkip', () => { const L = UI.lg; if (L.skips <= 0) return; L.skips--; L.pool.splice(L.round, 1); render(); });
+act('lgSet', (el) => { const L = UI.lg; { const i = $('#lg-name'); if (i) L.name = i.value.trim(); } L[el.dataset.k] = el.dataset.k === 'num' ? +el.dataset.v : el.dataset.v; render(); });
+act('lgBegin', () => {
+  const L = UI.lg, nm = ($('#lg-name') && $('#lg-name').value.trim()) || L.name; if (!nm) { toast('Dê um nome ao seu jogador.', true); return; }
+  L.name = nm; const v = L.got.map((g) => g.v), ceil = lgOvr(v, L.pos);
+  const lvl = 1, club = lgPickClub(L.nat, lvl);
+  L.car = { age: 16, r: Math.round(ceil * 0.6 + Math.random() * 4), ceil, club, lvl, seasons: [], tot: { g: 0, a: 0, ap: 0, caps: 0, ng: 0, tit: 0, bo: 0, wc: 0 }, trophies: [], done: false, year: 2026, mor: 70 };
+  L.step = 'career'; render();
+});
+function lgSeason() {
+  const L = UI.lg, C = L.car; if (C.done) return;
+  const age = C.age, gap = C.ceil - C.r;
+  // growth until ~27, plateau, decline after 30; form swings a little every season
+  let dv = age < 21 ? gap * 0.28 + 1 : age < 25 ? gap * 0.32 : age < 28 ? gap * 0.4 : age < 31 ? 0 : age < 33 ? -2 : -3.5;
+  dv += (Math.random() - 0.5) * 4; C.r = clamp(Math.round(C.r + dv), 45, Math.min(99, C.ceil + 1));
+  const form = clamp(C.r + Math.round((Math.random() - 0.5) * 6), 40, 99), need = LG_LVL[C.lvl];
+  const start = clamp((form - need + 8) / 12, 0.1, 1), ap = Math.round((26 + C.lvl * 4) * start * (0.8 + Math.random() * 0.25));
+  const gr = { ATA: 0.55, PD: 0.35, PE: 0.35, MEI: 0.28, MC: 0.14, VOL: 0.06, ZAG: 0.05, LD: 0.04, LE: 0.04 }[L.pos], ar = { ATA: 0.18, PD: 0.3, PE: 0.3, MEI: 0.34, MC: 0.22, VOL: 0.1, ZAG: 0.03, LD: 0.15, LE: 0.15 }[L.pos];
+  const k = Math.pow(form / 80, 3), g = Math.round(ap * gr * k * (0.7 + Math.random() * 0.6)), a = Math.round(ap * ar * k * (0.7 + Math.random() * 0.6));
+  const s = { year: C.year, age, club: C.club, lvl: C.lvl, r: C.r, ap, g, a, tit: [], news: [] };
+  // titles: bigger clubs win more; a star tips the balance
+  const star = clamp((form - need) / 10, -0.3, 0.4);
+  const lgP = [0, 0.04, 0.1, 0.28, 0.3, 0.42][C.lvl] + star * 0.2, cupP = [0, 0.05, 0.1, 0.18, 0.15, 0.2][C.lvl] + star * 0.1, contP = [0, 0, 0.02, 0.1, 0.12, 0.25][C.lvl] + star * 0.12;
+  const home = LG_HOME[L.nat] && C.lvl <= 3;
+  if (Math.random() < lgP) s.tit.push(home ? `Campeonato nacional (${C.club})` : `Liga (${C.club})`);
+  if (Math.random() < cupP) s.tit.push(`Copa nacional (${C.club})`);
+  if (Math.random() < contP) s.tit.push(home && ['BRA', 'ARG', 'URU'].includes(L.nat) ? `Libertadores (${C.club})` : `Champions League (${C.club})`);
+  // national team
+  const ns = LG_NAT_STR[L.nat] || 75;
+  if (form >= ns - 6 && age >= 18) { const caps = rint(4, 11), ng = Math.round(caps * gr * k * 0.8); s.caps = caps; C.tot.caps += caps; C.tot.ng += ng; s.ng = ng;
+    if ((C.year - 2026) % 4 === 0) { const myBoost = (form - ns) / 40; const win = Math.random() < clamp(0.04 + (ns - 76) * 0.012 + myBoost, 0.01, 0.35); s.wc = win ? 'campeão' : ['grupos', 'oitavas', 'quartas', 'semifinal', 'vice'][Math.floor(Math.random() * 5)];
+      if (win) { s.tit.push(`🏆 Copa do Mundo ${C.year} (${(LG_NATS.find((x) => x[0] === L.nat) || [0, L.nat])[1]})`); C.tot.wc++; } } }
+  // individual awards
+  const boScore = form + g * 0.25 + a * 0.15 + s.tit.length * 2 + (s.wc === 'campeão' ? 6 : 0) + C.lvl;
+  if (boScore > 112 && Math.random() < 0.6) { s.tit.push('🥇 Bola de Ouro'); C.tot.bo++; s.news.push(`${L.name} é o melhor jogador do mundo!`); }
+  C.tot.g += g; C.tot.a += a; C.tot.ap += ap; C.tot.tit += s.tit.filter((t) => !/Bola/.test(t)).length; C.trophies.push(...s.tit);
+  // headlines and transfers
+  if (g >= 25) s.news.push(`${g} gols na temporada: ${L.name} vira o terror das defesas.`);
+  if (start < 0.4) s.news.push(`Pouco aproveitado no ${C.club}, ${L.name} pede para sair.`);
+  if (s.wc === 'campeão') s.news.push(`${L.name} campeão do mundo!`);
+  const up = form >= LG_LVL[Math.min(5, C.lvl + 1)] - 1 && C.lvl < 5 && age <= 31, down = form < need - 5 && C.lvl > 1;
+  if (up && Math.random() < 0.75) { const nl = Math.min(5, C.lvl + (form >= LG_LVL[Math.min(5, C.lvl + 2)] && C.lvl < 4 ? 2 : 1)), nc = lgPickClub(L.nat, nl, C.club); s.news.push(`TRANSFERÊNCIA: ${L.name} troca o ${C.club} pelo ${nc}.`); s.move = nc; C.club = nc; C.lvl = nl; }
+  else if (down && Math.random() < 0.6) { const nl = C.lvl - 1, nc = lgPickClub(L.nat, nl, C.club); s.news.push(`${L.name} deixa o ${C.club} e acerta com o ${nc}.`); s.move = nc; C.club = nc; C.lvl = nl; }
+  if (!s.news.length) s.news.push(ap > 30 ? `Temporada regular de ${L.name} no ${s.club}.` : `Ano discreto: ${ap} jogos pelo ${s.club}.`);
+  C.seasons.push(s); C.age++; C.year++;
+  if (C.age > 34 && (C.r < 74 || C.age >= 38 || Math.random() < (C.age - 33) * 0.25)) { C.done = true; C.verdict = lgVerdict(C); }
+}
+function lgVerdict(C) {
+  const peak = Math.max(...C.seasons.map((s) => s.r));
+  const sc = peak * 1.2 + C.tot.tit * 3 + C.tot.bo * 15 + C.tot.wc * 18 + C.tot.g * 0.08 + C.tot.caps * 0.05;
+  return sc > 230 ? ['LENDA ETERNA', 'Um dos maiores da história. Seu nome vai ser lembrado para sempre.'] : sc > 190 ? ['CRAQUE DE ÉPOCA', 'Dominou uma geração e encheu a sala de troféus.'] : sc > 160 ? ['ÍDOLO', 'Grande carreira, idolatrado pelas torcidas por onde passou.'] : sc > 135 ? ['BOA CARREIRA', 'Jogador respeitado, com títulos e muitos jogos.'] : sc > 115 ? ['JOGADOR COMUM', 'Carreira honesta, sem grandes picos.'] : ['PROMESSA QUE NÃO VINGOU', 'O card híbrido prometia mais do que entregou.'];
+}
+act('lgNext', () => { lgSeason(); render(); });
+act('lgAll', () => { for (let i = 0; i < 30 && !UI.lg.car.done; i++) lgSeason(); render(); });
+function lgCard(v, pos, nm, sub) {
+  const full = v.every((x) => x != null), o = full ? lgOvr(v, pos) : '?', tier = o >= 88 ? 'sp' : o >= 80 ? 'au' : o >= 70 ? 'ag' : 'cu';
+  return `<div class="lg-card ${tier}"><div class="lg-o"><b>${o}</b><span>${pos}</span></div><div class="lg-nm">${esc(nm || 'SEU CRAQUE')}</div>${sub ? `<div class="lg-sub">${sub}</div>` : ''}
+    <div class="lg-at">${LG_ATTR.map(([k, l], i) => `<div><span>${l.slice(0, 3).toUpperCase()}</span><b>${v[i] == null ? '—' : v[i]}</b></div>`).join('')}</div></div>`;
+}
+function viewLegend() {
+  const L = UI.lg;
+  const top = `<div class="md-top"><button class="btn" data-a="lgBack">‹ Menu</button><div class="md-title"><span class="ic">🧬</span>Lenda Híbrida</div><span class="grow"></span></div>`;
+  if (L.step === 'steal') {
+    const leg = LG_POOL[L.pool[L.round]], have = L.got.map((g) => (g ? g.v : null));
+    return `<div class="page md-page">${top}<div class="lg-wrap"><div class="panel lg-leg"><div class="muted up" style="font-size:12px">Lenda ${L.round + 1} de 8</div><div class="row" style="gap:10px;align-items:center;margin:6px 0 12px">${wcFlag(leg.c, 34) || `<span class="chip">${leg.c}</span>`}<div><div class="disp" style="font-size:30px;font-weight:900">${esc(leg.n)}</div><div class="muted">${esc(LG_POS[leg.p] || 'Goleiro')}</div></div><span class="grow"></span>${L.skips > 0 ? `<button class="btn sm" data-a="lgSkip">↻ Outra lenda (${L.skips})</button>` : ''}</div>
+      <p class="muted" style="margin-top:0">Roube <b>um</b> atributo desta lenda. Cada atributo só pode ser roubado uma vez.</p>
+      <div class="lg-steal">${LG_ATTR.map(([k, l], i) => `<button class="lg-st ${L.got[i] ? 'taken' : ''}" data-a="lgSteal" data-k="${i}" ${L.got[i] ? 'disabled' : ''}><span>${l}</span><b>${leg.v[i]}</b>${L.got[i] ? `<small>já tem ${L.got[i].v} (${esc(L.got[i].from)})</small>` : ''}</button>`).join('')}</div></div>
+      <div class="lg-side">${lgCard(have, 'ATA', '', 'card em construção')}<div class="col" style="gap:4px;margin-top:10px">${L.got.map((g, i) => g ? `<div class="muted" style="font-size:12px">${LG_ATTR[i][1]}: <b>${g.v}</b> de ${esc(g.from)}</div>` : '').join('')}</div></div></div></div>`;
+  }
+  if (L.step === 'create') {
+    const v = L.got.map((g) => g.v);
+    const posBtns = Object.keys(LG_POS).map((p) => `<button class="btn sm ${L.pos === p ? 'primary' : ''}" data-a="lgSet" data-k="pos" data-v="${p}">${p} <small class="muted">${lgOvr(v, p)}</small></button>`).join('');
+    return `<div class="page md-page">${top}<div class="lg-wrap"><div class="panel"><h2 class="disp" style="margin-top:0">Seu craque</h2>
+      <div class="field"><label for="lg-name">Nome</label><input id="lg-name" class="input" maxlength="24" value="${esc(L.name)}" placeholder="nome do jogador"></div>
+      <div class="muted up" style="font-size:11px;margin-top:8px">Posição (o número é o overall nela)</div><div class="row wrap" style="gap:6px">${posBtns}</div>
+      <div class="muted up" style="font-size:11px;margin-top:10px">Nacionalidade</div><div class="row wrap" style="gap:6px">${LG_NATS.map(([c, n]) => `<button class="btn sm ${L.nat === c ? 'primary' : ''}" data-a="lgSet" data-k="nat" data-v="${c}">${wcFlag(c, 16)} ${esc(n)}</button>`).join('')}</div>
+      <div class="row wrap" style="gap:14px;margin-top:10px"><div><div class="muted up" style="font-size:11px">Pé</div><div class="row" style="gap:6px">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="btn sm ${L.foot === k ? 'primary' : ''}" data-a="lgSet" data-k="foot" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <div><div class="muted up" style="font-size:11px">Camisa</div><div class="row wrap" style="gap:4px">${[7, 8, 9, 10, 11, 4, 3, 5].map((n) => `<button class="btn sm ${L.num === n ? 'primary' : ''}" data-a="lgSet" data-k="num" data-v="${n}">${n}</button>`).join('')}</div></div></div>
+      <p class="muted" style="font-size:13px">Você começa aos 16 anos num clube pequeno. O card é o teto: até onde o jogador pode chegar.</p>
+      <button class="btn gold lg" data-a="lgBegin">⚽ Começar a carreira</button></div>
+      <div class="lg-side">${lgCard(v, L.pos, L.name, 'teto do jogador')}</div></div></div>`;
+  }
+  const C = L.car, last = C.seasons[C.seasons.length - 1];
+  const rows = C.seasons.slice().reverse().map((s) => `<tr><td>${s.year}</td><td>${s.age}</td><td>${esc(s.club)}${s.move ? ` <span class="muted">→ ${esc(s.move)}</span>` : ''}</td><td class="n"><b>${s.r}</b></td><td class="n">${s.ap}</td><td class="n">${s.g}</td><td class="n">${s.a}</td><td>${s.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join(' ')}</td></tr>`).join('');
+  return `<div class="page md-page">${top}<div class="lg-wrap"><div class="col" style="gap:12px">
+      ${C.done ? `<div class="panel lg-verdict"><div class="muted up">Veredito</div><div class="disp">${C.verdict[0]}</div><p>${esc(C.verdict[1])}</p><div class="row wrap" style="gap:8px"><button class="btn primary" data-a="openLegend">Nova lenda</button><button class="btn" data-a="lgBack">Menu</button></div></div>`
+        : `<div class="panel row wrap" style="gap:10px;align-items:center"><div class="grow"><b>${esc(L.name)}</b>, ${C.age} anos · ${esc(C.club)} · overall ${C.r}</div><button class="btn" data-a="lgNext">▶ Próxima temporada</button><button class="btn gold" data-a="lgAll">⏩ Simular a carreira toda</button></div>`}
+      ${last ? `<div class="panel lg-news"><div class="muted up" style="font-size:11px">Manchetes de ${last.year}</div>${last.news.map((n) => `<div class="lg-hl">📰 ${esc(n)}</div>`).join('')}</div>` : ''}
+      <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} jogos pela seleção (${C.tot.ng} gols)</span></h3>
+        ${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">G</th><th class="n">A</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A carreira começa agora.</div>'}</div></div>
+    <div class="lg-side">${lgCard(L.got.map((g) => g.v), L.pos, L.name, `${wcFlag(L.nat, 16)} camisa ${L.num} · pé ${L.foot === 'E' ? 'esquerdo' : 'direito'}`)}
+      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3><div class="row wrap" style="gap:4px">${C.trophies.length ? C.trophies.map((t) => `<span class="chip">${esc(t)}</span>`).join('') : '<span class="muted">Nenhum ainda.</span>'}</div>
+        <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
+}
+
 function viewStart() {
   const has = SAVES.length > 0;
   if (uiOn('fx')) setTimeout(() => StartFX.mount(), 0);
   return `<div class="start"><canvas class="start-fx" aria-hidden="true"></canvas><div class="start-aura" aria-hidden="true"></div>
-    <div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">ULTRA MANAGER</span><span class="grow"></span><button class="icon-btn mus-btn ${musPref() === 'off' ? 'off' : ''}" data-a="musicCycle" aria-label="Música" title="Música (clique para trocar o estilo)">${musPref() === 'off' ? '🔇' : '🎵'}</button></div>
+    <div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">ULTRA MANAGER</span><span class="grow"></span>${accCur() ? `<button class="chip acc-chip" data-a="accLogout" title="Trocar de conta">👤 ${esc(accCur().u)} · sair</button>` : ''}<button class="icon-btn" data-a="accAdmin" aria-label="Lista de acesso" title="Lista de acesso (admin)">🔐</button><button class="icon-btn mus-btn ${musPref() === 'off' ? 'off' : ''}" data-a="musicCycle" aria-label="Música" title="Música (clique para trocar o estilo)">${musPref() === 'off' ? '🔇' : '🎵'}</button></div>
       <div class="row"></div></div>
     <div class="start-main">
       <div>
@@ -8578,6 +9128,8 @@ function viewStart() {
         <button class="menu-btn primary" data-a="newCareer"><span class="ic">⚽</span><span>Nova carreira<small>Crie seu treinador e escolha a proposta</small></span></button>
         ${has ? `<button class="menu-btn" data-a="openSaves"><span class="ic">▶</span><span>Continuar<small>${SAVES.length} ${SAVES.length === 1 ? 'save salvo' : 'saves salvos'} · último: ${esc(SAVES[0].team)}</small></span></button>` : ''}
         <button class="menu-btn" data-a="openPlayerCareer"><span class="ic">🧑‍🎓</span><span>Carreira de jogador<small>Seja um jovem craque: treine, jogue só com o seu jogador e suba de clube</small></span></button>
+        <button class="menu-btn" data-a="openDraft"><span class="ic">🎲</span><span>Draft das Copas<small>Sorteie seleções históricas, escale 11 craques e tente ganhar a Copa</small></span></button>
+        <button class="menu-btn" data-a="openLegend"><span class="ic">🧬</span><span>Lenda Híbrida<small>Roube um atributo de 8 lendas e viva a carreira do seu craque</small></span></button>
         <button class="menu-btn" data-a="openFriendly"><span class="ic">🎮</span><span>Amistoso<small>Partida 2D contra o computador com qualquer time do jogo</small></span></button>
         <button class="menu-btn" data-a="openFriendlyNet"><span class="ic">🌐</span><span>Amistoso online<small>Sala com código: jogue contra um amigo, com intervalo e mentalidade</small></span></button>
         <button class="menu-btn" data-a="openPenCup"><span class="ic">🥅</span><span>Copa de Pênaltis<small>Mata-mata de disputas: você bate e defende, alternando, contra o computador</small></span></button>
@@ -11057,6 +11609,7 @@ function viewFinance() {
       <div class="stat-tile"><div class="k">Patrocínios</div><div class="v">${money((S.spons && S.spons.team === t.id && S.spons.total) || 0)}</div><div class="muted" style="font-size:12px">desde que você chegou</div></div></div>
       <p class="muted" style="font-size:13px;margin-bottom:0">Na virada da temporada metade do que sobrar no caixa continua com você, somada à verba nova da diretoria.</p></div>` : ''}
     ${viewDebt(t)}
+    ${viewBank(t)}
     ${viewBudgetMove(t, bill)}
     ${S.era === 2026 && S.mode !== 'national' && DATA && DATA.era === S.era ? `<div class="panel row wrap" style="align-items:center"><div class="grow"><b>Elencos da janela 2026/27</b><div class="muted" style="font-size:13px">${S.sqVer === SQUAD_VER ? 'Esta carreira já usa os elencos atuais.' : 'Esta carreira ainda usa elencos de antes da última janela.'}</div></div><button class="btn sm ${S.sqVer === SQUAD_VER ? '' : 'primary'}" data-a="sqOffer">Atualizar elencos</button></div>` : ''}
     <div class="panel"><h3>Maiores salários</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Jogador</th><th class="n">Salário/sem</th><th class="n">Contrato</th><th class="n">Valor</th></tr></thead><tbody>
@@ -11073,6 +11626,111 @@ function viewDebt(t) {
       <div class="stat-tile"><div class="k">Já pago</div><div class="v">${money(d.paid)}</div><div class="debt-bar"><i style="width:${pct.toFixed(1)}%"></i></div></div></div>
     ${d.left > 0 && opts.length ? `<div class="row wrap" style="gap:8px;margin-top:10px"><span class="muted" style="font-size:13px">Antecipar (a diretoria gosta):</span>${opts.map((v) => `<button class="btn sm" data-a="debtPay" data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}</div>`;
 }
+/* ===================== Banco Master: empréstimos negociados com o gerente Vorcarinho ===================== */
+// S.bank = { loans: [{id, p, left, rate, n, paid, inst, d0}], neg: {d, rate, mood}, hist }
+const VORC = { name: 'Vorcarinho', bank: 'Banco Master' };
+const VORC_LINES = {
+  hi: ['Fala, professor! Aqui é o Vorcarinho, do Banco Master. Dinheiro pra reforço? Comigo é na hora.', 'E aí, comandante! Precisando de um caixa extra? O Vorcarinho resolve.', 'Professor, senta aí. Café? Vamos falar de números.'],
+  yes: ['Fechado! O dinheiro já tá no caixa do clube. Só não esquece das parcelas, hein.', 'Negócio feito, professor. Assina aqui… e aqui… e aqui. Pronto!', 'Aprovado! O Vorcarinho confia no seu trabalho.'],
+  negOk: ['Tá bom, tá bom… pra você eu faço uma taxa camarada.', 'Você negocia bem, professor. Baixei a taxa, mas fica entre nós.'],
+  negNo: ['Aí não dá, professor. Essa taxa já é de pai pra filho.', 'Se eu baixar mais o meu chefe me demite. Fica pra próxima.'],
+  negAngry: ['Professor, assim você me ofende. Subiu a taxa, e hoje não negocio mais.', 'Pechinchou demais! Agora a taxa é essa aí.'],
+  max: ['Professor, até aqui eu vou. Mais que isso o clube não consegue pagar.', 'O limite é esse. O comitê de crédito olhou a receita do clube e travou.'],
+  late: ['Professor… a parcela não caiu. O Vorcarinho tá preocupado.', 'Ô comandante, cadê a parcela? Juros de atraso já tão correndo.'],
+  done: ['Quitou tudo! Cliente nota mil. Quando precisar, é só chamar o Vorcarinho.'],
+};
+const vorcSay = (k) => { const L = VORC_LINES[k]; return L[Math.floor(rnd() * L.length)]; };
+function bankInit() { S.bank = S.bank || { loans: [], neg: null, hist: [] }; return S.bank; }
+// what the club makes in a season: board money for its size + shirt and stadium deals; the bank lends up to what 3 seasons of
+// instalments (at most 30% of that revenue per season) can repay, minus what it already owes
+function bankRevenue(t) {
+  const fin = clamp(t.fin == null ? 2 : t.fin, 0, 6), mf = moneyFactor();
+  const base = [3e6, 8e6, 20e6, 45e6, 90e6, 160e6, 240e6][fin] * mf * (t.c === 'BRA' && !t.isNat ? braBudgetK(t) * 1.6 : 1);
+  const sp = typeof sponsBase === 'function' ? sponsBase(t) * 0.25 : 0;
+  return base + sp;
+}
+function bankOwed() { const b = bankInit(); return sum(b.loans, (l) => l.left); }
+function bankLimit(t) {
+  const rev = bankRevenue(t), d = S.debts && S.debts[t.id];
+  const debtLoad = d && d.left > 0 ? d.perSeason * DEBT_CASH : 0; // a club already paying old debts gets less
+  const room = Math.max(0, rev * 0.3 - debtLoad) * 3;
+  const sq = squadOf(t.id), val = sum(sq, (p) => playerValue(p)) * 0.25; // the squad is the guarantee
+  return roundMoney(Math.max(0, Math.min(room, val + rev * 0.2) - bankOwed()));
+}
+function bankBaseRate(t) { // monthly rate: big, solvent clubs pay less
+  const fin = clamp(t.fin == null ? 2 : t.fin, 0, 6), d = S.debts && S.debts[t.id] && S.debts[t.id].left > 0 ? 0.35 : 0;
+  const late = sum(bankInit().loans, (l) => l.late || 0) * 0.1;
+  return Math.round((2.6 - fin * 0.25 + d + late) * 100) / 100;
+}
+function bankRate(t) { const b = bankInit(); return b.neg && b.neg.d === monthKey() ? b.neg.rate : bankBaseRate(t); }
+const monthKey = () => { const d = new Date(dateOf(S.date)); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+function bankInst(p, rate, n) { const r = rate / 100; return roundMoney(r > 0 ? p * r / (1 - Math.pow(1 + r, -n)) : p / n); }
+function bankTake(v, n) {
+  const t = S.teams[S.user.team], b = bankInit(), lim = bankLimit(t);
+  if (v > lim + 1) return { ok: false, msg: vorcSay('max') };
+  const rate = bankRate(t), inst = bankInst(v, rate, n);
+  b.loans.push({ id: nextId('ln'), p: v, left: roundMoney(inst * n), rate, n, paid: 0, inst, d0: S.date });
+  t.budget += v; b.hist.push({ d: S.date, v, n, rate });
+  addInbox('board', `${VORC.name} · ${VORC.bank}`, `Empréstimo de ${fmtMoney(v)} aprovado`, `${vorcSay('yes')} ${n} parcelas de ${fmtMoney(inst)} (taxa de ${rate.toFixed(2)}% ao mês), descontadas do orçamento todo dia 1º.`);
+  if (S.board) S.board.conf = clamp(S.board.conf - Math.min(4, v / Math.max(1, bankRevenue(t)) * 10), 0, 100);
+  return { ok: true, msg: `${fmtMoney(v)} no caixa. Parcela: ${fmtMoney(inst)}/mês.` };
+}
+function bankNegotiate() {
+  const t = S.teams[S.user.team], b = bankInit(), mk = monthKey();
+  if (b.neg && b.neg.d === mk && b.neg.tries >= 2) return { ok: false, msg: `${VORC.name}: "${vorcSay('negAngry')}"` };
+  const cur = bankRate(t), base = bankBaseRate(t);
+  const neg = b.neg && b.neg.d === mk ? b.neg : (b.neg = { d: mk, rate: cur, tries: 0 });
+  neg.tries++;
+  const skill = ((S.coach.rep || 50) - 40) / 100 + (S.board ? (S.board.conf - 50) / 200 : 0);
+  const roll = rnd() + skill;
+  if (neg.tries === 2 && roll < 0.45) { neg.rate = Math.round((cur + 0.3) * 100) / 100; neg.tries = 9; return { ok: false, msg: `${VORC.name}: "${vorcSay('negAngry')}"` }; }
+  if (roll > 0.55 && cur > base * 0.7) { neg.rate = Math.max(Math.round(base * 0.7 * 100) / 100, Math.round((cur - (0.2 + rnd() * 0.3)) * 100) / 100); return { ok: true, msg: `${VORC.name}: "${vorcSay('negOk')}" Nova taxa: ${neg.rate.toFixed(2)}% ao mês.` }; }
+  return { ok: false, msg: `${VORC.name}: "${vorcSay('negNo')}"` };
+}
+function bankPayOff(id) {
+  const t = S.teams[S.user.team], b = bankInit(), l = b.loans.find((x) => x.id === +id);
+  if (!l) return { ok: false, msg: 'Empréstimo não encontrado.' };
+  const due = roundMoney(l.left * 0.92); // paying early saves part of the interest
+  if (t.budget < due) return { ok: false, msg: `Faltam ${fmtMoney(due - t.budget)} no caixa para quitar.` };
+  t.budget -= due; b.loans = b.loans.filter((x) => x !== l);
+  if (S.board) S.board.conf = clamp(S.board.conf + 2, 0, 100);
+  return { ok: true, msg: `${VORC.name}: "${vorcSay('done')}" (${fmtMoney(due)} com desconto).` };
+}
+function bankMonth() {
+  if (S.presim || !S.bank || !S.user || S.coach.unemployed) return;
+  const t = S.teams[S.user.team], b = S.bank;
+  for (const l of b.loans.slice()) {
+    const due = Math.min(l.inst, l.left);
+    if (t.budget >= due) { t.budget -= due; l.left = roundMoney(l.left - due); l.paid++; }
+    else { l.late = (l.late || 0) + 1; l.left = roundMoney(l.left + due * 0.05); if (S.board) S.board.conf = clamp(S.board.conf - 3, 0, 100);
+      addInbox('board', `${VORC.name} · ${VORC.bank}`, 'Parcela em atraso', `${vorcSay('late')} Faltou ${fmtMoney(due)}; somei 5% de multa ao saldo.`); }
+    if (l.left <= 0) { b.loans = b.loans.filter((x) => x !== l); addInbox('board', `${VORC.name} · ${VORC.bank}`, 'Empréstimo quitado', vorcSay('done')); }
+  }
+}
+function viewBank(t) {
+  if (S.mode === 'national') return '';
+  const b = bankInit(), lim = bankLimit(t), rate = bankRate(t), owed = bankOwed();
+  UI.bkN = UI.bkN || 12;
+  const amts = [0.25, 0.5, 0.75, 1].map((f) => roundMoney(lim * f)).filter((v, i, x) => v >= 1e5 && x.indexOf(v) === i);
+  if (UI.bkV == null || UI.bkV > lim) UI.bkV = amts[1] || amts[0] || 0;
+  const inst = UI.bkV ? bankInst(UI.bkV, rate, UI.bkN) : 0;
+  return `<div class="panel bank-panel"><div class="bank-head"><div class="bank-ava" aria-hidden="true">🕴️</div><div class="grow"><h3 style="margin:0">${VORC.bank} <span class="sub">gerente: ${VORC.name}</span></h3>
+      <div class="bank-say">“${esc(b._hi && b._hiD === S.date ? b._hi : (b._hi = vorcSay('hi'), b._hiD = S.date, b._hi))}”</div></div><div class="bank-logo">${brandLogo(SP_MASTER, 46, true)}</div></div>
+    <div class="grid g3" style="gap:8px;margin-top:10px"><div class="stat-tile"><div class="k">Limite disponível</div><div class="v">${money(lim)}</div><div class="muted" style="font-size:12px">pela receita projetada do clube (${money(bankRevenue(t))}/temporada) e pelo valor do elenco</div></div>
+      <div class="stat-tile"><div class="k">Taxa hoje</div><div class="v">${rate.toFixed(2)}% <small style="font-size:13px">ao mês</small></div><div class="muted" style="font-size:12px">clubes maiores e sem atrasos pagam menos</div></div>
+      <div class="stat-tile"><div class="k">Saldo devedor</div><div class="v" style="color:${owed ? 'var(--loss)' : 'var(--win)'}">${money(owed)}</div><div class="muted" style="font-size:12px">${b.loans.length} ${b.loans.length === 1 ? 'contrato' : 'contratos'}</div></div></div>
+    ${lim >= 1e5 ? `<div class="bank-form"><div class="muted up" style="font-size:11px">Valor</div><div class="row wrap" style="gap:6px">${amts.map((v) => `<button class="btn sm ${UI.bkV === v ? 'primary' : ''}" data-a="bkSet" data-k="v" data-v="${v}">${money(v)}</button>`).join('')}</div>
+      <div class="muted up" style="font-size:11px;margin-top:8px">Prazo</div><div class="row wrap" style="gap:6px">${[6, 12, 24, 36].map((n) => `<button class="btn sm ${UI.bkN === n ? 'primary' : ''}" data-a="bkSet" data-k="n" data-v="${n}">${n} meses</button>`).join('')}</div>
+      <div class="row wrap" style="gap:8px;margin-top:10px;align-items:center"><span class="chip">Parcela: <b>${money(inst)}</b>/mês</span><span class="chip">Total: ${money(inst * UI.bkN)}</span><span class="grow"></span>
+        <button class="btn" data-a="bkNeg">🤝 Negociar a taxa</button><button class="btn gold" data-a="bkTake" ${UI.bkV ? '' : 'disabled'}>Pegar ${money(UI.bkV)}</button></div></div>`
+      : `<p class="muted" style="margin:10px 0 0">${esc(VORC.name)}: “${esc(VORC_LINES.max[0])}”</p>`}
+    ${b.loans.length ? `<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Contrato</th><th class="n">Parcela</th><th class="n">Pagas</th><th class="n">Taxa</th><th class="n">Saldo</th><th></th></tr></thead><tbody>${b.loans.map((l) => `<tr><td>${money(l.p)} · ${fmtDate(l.d0)}${l.late ? ` <span class="chip" style="color:var(--loss)">${l.late} atraso${l.late > 1 ? 's' : ''}</span>` : ''}</td><td class="n">${money(l.inst)}</td><td class="n">${l.paid}/${l.n}</td><td class="n">${l.rate.toFixed(2)}%</td><td class="n">${money(l.left)}</td><td class="n"><button class="btn sm" data-a="bkPay" data-id="${l.id}">Quitar (${money(l.left * 0.92)})</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div>`;
+}
+act('bkSet', (el) => { if (el.dataset.k === 'v') UI.bkV = +el.dataset.v; else UI.bkN = +el.dataset.v; render(); });
+act('bkNeg', () => { const r = bankNegotiate(); toast(r.msg, !r.ok); render(); });
+act('bkTake', () => { const r = bankTake(UI.bkV, UI.bkN); toast(r.msg, !r.ok); UI.bkV = null; render(); });
+act('bkPay', (el) => { const r = bankPayOff(el.dataset.id); toast(r.msg, !r.ok); render(); });
 act('debtPay', (el) => { const r = debtPayExtra(+el.dataset.v); toast(r.msg, !r.ok); if (r.ok) render(); });
 const wageFmt = (v) => (v >= 1e6 && v < 1e8 ? `€${(v / 1e6).toFixed(2)}M` : money(v));
 // FIFA-style budget slider: transfer budget <-> wage budget
