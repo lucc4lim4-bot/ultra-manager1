@@ -1,5 +1,7 @@
 {
   "mode": "open",
   "allow": [],
-  "deny": []
+  "deny": [
+     "raphael"
+  ]
 }
