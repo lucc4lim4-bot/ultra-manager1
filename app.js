@@ -2265,7 +2265,7 @@ function yearlyPlayers(y) {
         const pc = potentialChange(p, mf);
         if (pc) p.pot = Math.max(p.o, p.pot + pc);
         const o0 = p.o;
-        const d = Math.round(devDelta(p, mf));
+        const d = Math.round(devDelta(p, mf) * (p.yth > 0 ? 0.5 : 1)); // still in the academy: half the yearly jump
         p.o = clamp(p.o + d, 30, Math.max(p.pot, p.o));
         if (isUserTeam(p.t) || (p.loan && isUserTeam(p.loan.from))) devReport.push({ p, d: p.o - o0, pc, g: seasonApps(p) });
         if (p.age >= (p.p === 'GK' ? 37 : 32) && rnd() < 0.5) p.pot = Math.max(p.o, p.pot - 1);
@@ -2513,7 +2513,7 @@ function midSeasonDevelopment() {
     const p = S.players[id];
     const recent = p.aq || 0;
     p.aq = 0;
-    if (p.age > 22 || p.o >= p.pot || p.natOnly) continue;
+    if (p.age > 22 || p.o >= p.pot || p.natOnly || p.yth > 0) continue; // academy kids grow in academyMonth
     const mf = clamp(recent / 9, 0, 1);
     const young = p.age <= 20;
     if (rnd() > (young ? 0.3 + mf * 0.5 : 0.15 + mf * 0.35) * highDamp(p.o)) continue;
@@ -3518,6 +3518,7 @@ function dailyEvents() {
     scoutingWeek();
   }
   if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); bankMonth(); academyMonth(); }
+  secretTokenRoll();
   awardsDaily(); fifaDaily();
   if (t.d === 1 && t.m === 1) contractReminders();
   if (t.m === 6 && t.d === 3 && S.mode === 'normal') createSuperMundial(t.y);
@@ -3539,6 +3540,7 @@ function fastDailyEvents() {
   aiTransferDay(true);
   const t = ymd(S.date);
   if (t.d === 1) { sponsMonth(); dynamicPotentialMonth(); clubFinanceMonth(); debtMonth(); bankMonth(); academyMonth(); }
+  secretTokenRoll();
   awardsDaily(); fifaDaily();
   if (t.w === 1) { weeklyLoans(); freeAgentWeek(); }
   if (t.m === 6 && t.d === 3 && S.mode === 'normal') createSuperMundial(t.y);
@@ -3870,15 +3872,16 @@ function academyMonth() {
   for (const p of youthPlayers()) {
     // growth: younger kids and better facilities grow faster; the closer to the ceiling, the slower
     const gap = p.pot - p.o;
-    if (gap > 0 && rnd() < clamp((0.28 + lvl * 0.07 + (p.age <= 16 ? 0.12 : 0)) * clamp(gap / 10, 0.35, 1.2), 0, 0.85)) {
-      const d = rnd() < 0.15 + lvl * 0.03 ? 2 : 1;
+    // (V94: slower than before; the academy kids were growing ~10 points a year)
+    if (gap > 0 && rnd() < clamp((0.14 + lvl * 0.04 + (p.age <= 16 ? 0.06 : 0)) * clamp(gap / 12, 0.3, 1), 0, 0.5)) {
+      const d = rnd() < 0.06 + lvl * 0.015 ? 2 : 1;
       const o0 = p.o; p.o = Math.min(p.pot, p.o + d);
       if (p.a) p.a = p.a.map((v) => clamp(v + (p.o - o0), 15, 99));
       grew.push(p);
     }
     // breakthrough or slump
     const r = rnd();
-    if (r < 0.025 + lvl * 0.006 && p.pot < 92) { const d = rint(2, 4); p.pot = Math.min(93, p.pot + d); p.dpT = d; p.dpD = S.date; boom.push([p, d]); }
+    if (r < 0.012 + lvl * 0.003 && p.pot < 92) { const d = rint(2, 4); p.pot = Math.min(93, p.pot + d); p.dpT = d; p.dpD = S.date; boom.push([p, d]); }
     else if (r > 0.985 && p.pot - p.o > 6) { p.pot -= 2; p.dpT = -2; p.dpD = S.date; slump.push(p); }
     // ready for the first team
     if (p.age >= 17 && !p.yAsk && p.o >= teamRating(t.id) - 13) { p.yAsk = 1; ready.push(p); }
@@ -7616,6 +7619,7 @@ function render() {
     else if (UI.screen === 'wizard') html = viewWizard();
     else if (UI.screen === 'draft') html = viewDraft();
     else if (UI.screen === 'legend') html = viewLegend();
+    else if (UI.screen === 'copeiro') html = viewCopeiro();
     else if (UI.screen === 'friendly') html = viewFriendly();
     else if (UI.screen === 'pencup') html = viewPenCup();
     else if (UI.screen === 'fnet') html = viewFriendlyNet();
@@ -8340,7 +8344,8 @@ act('openUISettings', () => { if (!UI.setTab) UI.setTab = 'look'; openModal(() =
 act('setTab', (el) => { UI.setTab = el.dataset.t; refreshModal(); });
 // ---------- menu music: original tracks generated live in the browser (no recordings, nothing copyrighted), several styles or off
 const MUSIC_STYLES = [['off', 'Sem música'], ['lofi', 'Lo-fi'], ['bossa', 'Bossa / samba'], ['synth', 'Eletrônica'], ['epic', 'Épica'],
-  ['funk', 'Funk'], ['rock', 'Rock'], ['reggae', 'Reggae'], ['jazz', 'Jazz'], ['forro', 'Forró'], ['chip', '8-bit'], ['mine', 'Minhas músicas']];
+  ['funk', 'Funk'], ['rock', 'Rock'], ['reggae', 'Reggae'], ['jazz', 'Jazz'], ['forro', 'Forró'], ['chip', '8-bit'],
+  ['house', 'House'], ['trap', 'Trap'], ['pagode', 'Pagode'], ['piano', 'Piano'], ['ambient', 'Ambiente'], ['sertanejo', 'Sertanejo'], ['mine', 'Minhas músicas']];
 const MUS = { ctx: null, out: null, style: null, timer: 0, step: 0, next: 0, bar: 0, seed: 1, noise: null, playing: false };
 function musPref() { return UIPREF.music || 'lofi'; } // on by default: the user turns it off in Settings or with the 🎵 button
 function musVol() { return UIPREF.musicVol != null ? UIPREF.musicVol : 0.5; }
@@ -8401,6 +8406,12 @@ const MUS_SONGS = {
   jazz: { bpm: 112, swing: 0.3, prog: [[2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [0, [0, 4, 7, 11]], [9, [0, 4, 7, 10]]] },
   forro: { bpm: 112, swing: 0.05, prog: [[7, [0, 4, 7]], [7, [0, 4, 7, 10]], [0, [0, 4, 7]], [2, [0, 3, 7]]] },
   chip: { bpm: 140, swing: 0, prog: [[0, [0, 4, 7]], [9, [0, 3, 7]], [5, [0, 4, 7]], [7, [0, 4, 7]]] },
+  house: { bpm: 124, swing: 0, prog: [[9, [0, 3, 7, 10]], [5, [0, 4, 7, 11]], [0, [0, 4, 7, 11]], [7, [0, 4, 7, 10]]] },
+  trap: { bpm: 70, swing: 0, prog: [[9, [0, 3, 7]], [8, [0, 4, 7]], [5, [0, 4, 7]], [7, [0, 4, 7]]] },
+  pagode: { bpm: 96, swing: 0.1, prog: [[2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [0, [0, 4, 7, 11]], [9, [0, 4, 7, 10]]] },
+  piano: { bpm: 72, swing: 0, prog: [[0, [0, 4, 7, 11]], [9, [0, 3, 7, 10]], [5, [0, 4, 7, 11]], [7, [0, 4, 7, 10]]] },
+  ambient: { bpm: 60, swing: 0, prog: [[0, [0, 7, 14]], [5, [0, 7, 14]], [9, [0, 7, 15]], [7, [0, 7, 14]]] },
+  sertanejo: { bpm: 100, swing: 0.05, prog: [[0, [0, 4, 7]], [7, [0, 4, 7]], [9, [0, 3, 7]], [5, [0, 4, 7]]] },
 };
 const hz = (semi) => 220 * Math.pow(2, semi / 12);
 function musRnd() { MUS.seed = (MUS.seed * 1664525 + 1013904223) >>> 0; return MUS.seed / 4294967296; }
@@ -8444,6 +8455,29 @@ function musStep(style, t, step) {
     if (k % 4 === 0) ch.forEach((s, i) => musNote(t, hz(root + s), six * 3, { type: 'sawtooth', v: 0.018, a: 0.02, lp: 1800, det: (i - 1) * 12 }));
     if ([0, 3, 6, 8, 11].includes(k) && musRnd() < 0.7) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), six * 1.8, { type: 'sawtooth', v: 0.025, lp: 2600 });
     if (k === 0 || k === 8) musNote(t, hz(root - 24), beat, { type: 'sine', v: 0.16 });
+  } else if (style === 'house') { // four on the floor, open hats on the offbeat, stab chords
+    if (k % 4 === 0) musDrum(t, 'kick', 1); if (k % 4 === 2) musDrum(t, 'hat', 0.8); if (k === 4 || k === 12) musDrum(t, 'clap', 0.6);
+    if (k === 2 || k === 7 || k === 10) ch.forEach((s) => musNote(t, hz(root + s), six * 1.4, { type: 'sawtooth', v: 0.018, lp: 2200, lpEnv: 0.35 }));
+    if (k % 4 === 2) musNote(t, hz(root - 24), six * 1.6, { type: 'sine', v: 0.18 });
+  } else if (style === 'trap') { // 808 bass, rolling hats, dark pad
+    if (k === 0 || k === 7 || k === 10) { musDrum(t, 'kick', 1); musNote(t, hz(root - 24), beat * 1.6, { type: 'sine', v: 0.22 }); } if (k === 8) musDrum(t, 'clap', 0.8);
+    musDrum(t, 'hat', k % 4 === 3 ? 0.25 : 0.5); if (k >= 12 && bar % 2) musDrum(t + six / 2, 'hat', 0.3);
+    if (k === 0) ch.forEach((s) => musNote(t, hz(root + s), beat * 4, { type: 'triangle', v: 0.025, a: 0.4, sus: 1, r: 0.6, lp: 1200 }));
+  } else if (style === 'pagode') { // cavaquinho, tantã and pandeiro
+    if ([0, 3, 6, 8, 11, 14].includes(k)) ch.forEach((s, i) => musNote(t + i * 0.006, hz(root + s), six * 1.3, { type: 'triangle', v: 0.04, a: 0.003, lp: 3200, lpEnv: 0.3 }));
+    if (k === 0 || k === 8) musDrum(t, 'surdo', 0.7); if (k === 6 || k === 14) musDrum(t, 'surdo', 0.4); musDrum(t, 'shaker', k % 2 ? 0.3 : 0.55); if (k === 4 || k === 12) musDrum(t, 'rim', 0.5);
+    if (k === 0) musNote(t, hz(root - 24), beat, { type: 'sine', v: 0.15 }); if (k === 8) musNote(t, hz(root - 24 + 7), beat, { type: 'sine', v: 0.13 });
+  } else if (style === 'piano') { // soft broken chords
+    musNote(t, hz(root + ch[k % ch.length] + (k % 8 >= 4 ? 12 : 0)), beat * 1.2, { type: 'triangle', v: 0.045, a: 0.005, lp: 2600, lpEnv: 0.5 });
+    if (k === 0) musNote(t, hz(root - 12), beat * 3.5, { type: 'sine', v: 0.09 });
+    if ((k === 2 || k === 10) && musRnd() < 0.5) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), beat * 1.5, { type: 'sine', v: 0.04 });
+  } else if (style === 'ambient') { // long pads, no drums
+    if (k === 0) ch.forEach((s, i) => musNote(t + i * 0.2, hz(root + s - 12), beat * 4.2, { type: 'sine', v: 0.05, a: 1.2, sus: 1, r: 1.4 }));
+    if (k === 8 && musRnd() < 0.6) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), beat * 3, { type: 'triangle', v: 0.025, a: 0.6, sus: 1, r: 1 });
+  } else if (style === 'sertanejo') { // viola strum, simple bass, light drums
+    if ([0, 2, 4, 6, 8, 10, 12, 14].includes(k)) ch.forEach((s, i) => musNote(t + i * 0.01, hz(root + s), six * 1.8, { type: 'sawtooth', v: k % 4 === 0 ? 0.022 : 0.014, lp: 2400, lpEnv: 0.4 }));
+    if (k === 0 || k === 8) { musDrum(t, 'kick', 0.7); musNote(t, hz(root - 24), beat, { type: 'sine', v: 0.15 }); } if (k === 4 || k === 12) { musDrum(t, 'snare', 0.45); musNote(t, hz(root - 24 + 7), beat, { type: 'sine', v: 0.13 }); }
+    if ((k === 0 || k === 6) && musRnd() < 0.5) musNote(t, hz(root + 12 + melodyScale[Math.floor(musRnd() * 5)]), beat * 1.4, { type: 'triangle', v: 0.04 });
   } else if (style === 'chip') { // video game: square arpeggio, triangle bass, noise drums
     musNote(t, hz(root + ch[k % ch.length] + 12), six * 0.8, { type: 'square', v: 0.025 });
     if (k % 2 === 0) musNote(t, hz(root - 12 + (k % 4 ? 7 : 0)), six * 1.6, { type: 'triangle', v: 0.1 });
@@ -8483,6 +8517,14 @@ if (typeof window !== 'undefined') {
   const kick = () => { if (musPref() !== 'off') musStart(); };
   addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('gamepadconnected', kick);
   document.addEventListener('visibilitychange', () => { if (MUS.ctx && !MUS.timer) musTick(); });
+}
+// ---------- the secret token: a 0.1% chance each day of play to find it; it reveals the admin code
+function secretTokenRoll(force) {
+  if (!force && (S.presim || UIPREF.tokenFound || Math.random() >= 0.001)) return;
+  UIPREF.tokenFound = Date.now(); saveUIPref();
+  setTimeout(() => openModal(modalShell('🔑 Token secreto!', `<div class="tok"><div class="tok-coin">🔑</div><div class="disp tok-t">VOCÊ FOI GORDO O SUFICIENTE PARA ME ENCONTRAR.</div>
+    <p class="muted">Você achou o token raro (chance de 0,1% por dia de jogo). Ele libera o painel de admin:</p><div class="tok-code">${ADMIN_CODE}</div><p class="muted" style="font-size:12px">Use no menu ☰ → Admin (dinheiro, criar jogadores, Gigarrafa e ícones) ou em 🔐 Acesso.</p></div>`,
+    `<button class="btn" data-a="closeModal">Fechar</button>${S && S.user ? '<button class="btn gold" data-a="adminOpen">Abrir o Admin</button>' : ''}`), { size: 'narrow' }), 400);
 }
 // ---------- the player's own music: uploaded files, kept on this device (IndexedDB), behind a code
 const MYMUS_CODE = 'rafaelegordo';
@@ -9112,6 +9154,123 @@ function viewLegend() {
         <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
 }
 
+/* ===================== Modo Copeiro: crie o jogador, decida o meio da temporada e escolha para onde se transferir ===================== */
+const CP_POS = [['ATA', 'Centroavante'], ['PD', 'Ponta-direita'], ['PE', 'Ponta-esquerda'], ['MEI', 'Meia'], ['MC', 'Meio-campo'], ['VOL', 'Volante'], ['ZAG', 'Zagueiro'], ['LD', 'Lateral-direito'], ['LE', 'Lateral-esquerdo'], ['GOL', 'Goleiro']];
+const CP_RATES = { ATA: [0.55, 0.18], PD: [0.35, 0.3], PE: [0.35, 0.3], MEI: [0.28, 0.34], MC: [0.14, 0.22], VOL: [0.06, 0.1], ZAG: [0.05, 0.03], LD: [0.04, 0.15], LE: [0.04, 0.15], GOL: [0, 0.01] };
+// mid-season decisions: each card offers 3 of these
+const CP_EVENTS = [
+  { k: 'train', t: 'Treinar mais', d: 'Fica depois do treino todo dia. +1 a +3 de overall, pequeno risco de lesão.', run: (C) => { const g = rint(1, 3); C.r += g; C.bonus += g; if (Math.random() < 0.12) { C.inj = 1; return `Treinou demais e se lesionou: perde parte da temporada (mas ganhou +${g}).`; } return `Treino extra valeu: +${g} de overall.`; } },
+  { k: 'dope', t: 'Ir pro doping', d: 'Arriscado: +4 a +7 agora, mas 35% de chance de ser pego no antidoping.', run: (C) => { if (Math.random() < 0.35) { C.ban = 1; C.r -= 3; C.rep -= 25; C.dopeCaught++; return 'PEGO NO ANTIDOPING! Suspenso pelo resto da temporada e a próxima, e a reputação despencou.'; } const g = rint(4, 7); C.r += g; C.bonus += g; C.doped++; return `Passou no exame… +${g} de overall. Ninguém ficou sabendo (ainda).`; } },
+  { k: 'pt', t: 'Contratar personal trainer', d: 'Gasta parte do salário: +2 de overall e mais fôlego.', run: (C) => { C.r += 2; C.bonus += 2; C.cash -= 0.2; return 'O personal trainer ajudou: +2 de overall.'; } },
+  { k: 'party', t: 'Cair na balada', d: 'A moral sobe, mas o físico sente: −1 a −2 de overall.', run: (C) => { const l = rint(1, 2); C.r -= l; C.mor = Math.min(100, C.mor + 15); return `Noitada famosa nas redes. −${l} de overall, moral lá em cima.`; } },
+  { k: 'ask', t: 'Pedir mais minutos ao técnico', d: 'Se for bem, joga mais; se não, vai pro banco.', run: (C) => { if (Math.random() < 0.6) { C.minutes = 1.25; return 'O técnico gostou da atitude: mais minutos no segundo turno.'; } C.minutes = 0.7; return 'O técnico não gostou da cobrança: banco no segundo turno.'; } },
+  { k: 'shoot', t: 'Aulas de finalização', d: 'Mais gols até o fim da temporada.', run: (C) => { C.goalK = 1.35; return 'Aulas de finalização: o pé está calibrado.'; } },
+  { k: 'media', t: 'Dar entrevista polêmica', d: 'Vira assunto no país: mais reputação, mas o clube não curte.', run: (C) => { C.rep += 10; C.minutes = Math.min(C.minutes || 1, 0.9); return 'A entrevista viralizou: todo mundo fala de você. O técnico ficou bravo.'; } },
+  { k: 'rest', t: 'Descansar e cuidar do corpo', d: 'Sem ganho de overall, mas sem risco: a carreira dura mais.', run: (C) => { C.long += 1; return 'Corpo descansado: a carreira vai durar um pouco mais.'; } },
+  { k: 'mentor', t: 'Pedir conselhos ao veterano do time', d: '+1 de overall e +1 no potencial.', run: (C) => { C.r += 1; C.pot += 1; return 'O veterano te ensinou o caminho das pedras: +1 de overall e de potencial.'; } },
+];
+act('openCopeiro', () => { UI.cp = { step: 'create', name: '', pos: 'ATA', nat: 'BRA', foot: 'D' }; UI.screen = 'copeiro'; render(); });
+act('cpBack', () => { UI.cp = null; UI.screen = 'start'; render(); });
+act('cpSet', (el) => { const P = UI.cp; { const i = $('#cp-name'); if (i) P.name = i.value.trim(); } P[el.dataset.k] = el.dataset.v; render(); });
+act('cpBegin', () => {
+  const P = UI.cp; { const i = $('#cp-name'); if (i) P.name = i.value.trim(); } if (!P.name) { toast('Dê um nome ao jogador.', true); return; }
+  const pot = Math.round(72 + Math.pow(Math.random(), 0.8) * 24); // hidden ceiling: 72-96
+  const club = lgPickClub(P.nat, 1);
+  P.C = { age: 16, r: rint(54, 61), pot, club, lvl: 1, year: 2026, half: 1, seasons: [], tot: { g: 0, a: 0, ap: 0, caps: 0, ng: 0, tit: 0, bo: 0, wc: 0 }, trophies: [], rep: 10, mor: 70, cash: 1, bonus: 0, doped: 0, dopeCaught: 0, long: 0, cur: null, log: [], done: false };
+  P.step = 'play'; cpStartSeason(); render();
+});
+function cpStartSeason() {
+  const C = UI.cp.C;
+  C.cur = { year: C.year, age: C.age, club: C.club, lvl: C.lvl, ap: 0, g: 0, a: 0, tit: [], news: [], r0: C.r };
+  Object.assign(C, { minutes: 1, goalK: 1, inj: 0 });
+  if (C.ban) { C.cur.news.push('Cumprindo suspensão por doping: sem jogos nesta temporada.'); }
+  C.phase = 'first';
+}
+function cpHalf() { // simulate half a season
+  const P = UI.cp, C = P.C, s = C.cur, need = LG_LVL[C.lvl];
+  if (C.ban) return;
+  const form = clamp(C.r + Math.round((Math.random() - 0.5) * 6) + (C.mor - 70) / 15, 40, 99);
+  const share = clamp((form - need + 8) / 12, 0.08, 1) * (C.minutes || 1) * (C.inj ? 0.4 : 1);
+  const ap = Math.round((13 + C.lvl * 2) * clamp(share, 0, 1) * (0.85 + Math.random() * 0.25));
+  const [gr, ar] = CP_RATES[P.pos], k = Math.pow(form / 80, 3);
+  s.ap += ap; s.g += Math.round(ap * gr * k * (C.goalK || 1) * (0.7 + Math.random() * 0.6)); s.a += Math.round(ap * ar * k * (0.7 + Math.random() * 0.6));
+  s.form = form;
+}
+function cpEndSeason() {
+  const P = UI.cp, C = P.C, s = C.cur;
+  const form = s.form || C.r, star = clamp((form - LG_LVL[C.lvl]) / 10, -0.3, 0.4), home = LG_HOME[P.nat] && C.lvl <= 3;
+  if (!C.ban) {
+    if (Math.random() < [0, 0.04, 0.1, 0.28, 0.3, 0.42][C.lvl] + star * 0.2) s.tit.push(home ? `Campeonato nacional (${C.club})` : `Liga (${C.club})`);
+    if (Math.random() < [0, 0.05, 0.1, 0.18, 0.15, 0.2][C.lvl] + star * 0.1) s.tit.push(`Copa nacional (${C.club})`);
+    if (Math.random() < [0, 0, 0.02, 0.1, 0.12, 0.25][C.lvl] + star * 0.12) s.tit.push(home && ['BRA', 'ARG', 'URU'].includes(P.nat) ? `Libertadores (${C.club})` : `Champions League (${C.club})`);
+    const ns = LG_NAT_STR[P.nat] || 75;
+    if (form >= ns - 6 && C.age >= 18 && C.rep > 0) { const caps = rint(4, 11); s.caps = caps; C.tot.caps += caps; const ng = Math.round(caps * CP_RATES[P.pos][0] * Math.pow(form / 80, 3) * 0.8); C.tot.ng += ng;
+      if ((C.year - 2026) % 4 === 0) { const win = Math.random() < clamp(0.04 + (ns - 76) * 0.012 + (form - ns) / 40, 0.01, 0.35); s.wc = win ? 'campeão' : ['grupos', 'oitavas', 'quartas', 'semifinal', 'vice'][rint(0, 4)]; s.news.push(win ? `${P.name} campeão do mundo!` : `Copa do Mundo ${C.year}: a seleção caiu (${s.wc}).`); if (win) { s.tit.push(`🏆 Copa do Mundo ${C.year}`); C.tot.wc++; } } }
+    if (form + s.g * 0.25 + s.a * 0.15 + s.tit.length * 2 + (s.wc === 'campeão' ? 6 : 0) + C.lvl > 112 && Math.random() < 0.6) { s.tit.push('🥇 Bola de Ouro'); C.tot.bo++; s.news.push(`${P.name} ganha a Bola de Ouro!`); }
+    if (s.g >= 25) s.news.push(`${s.g} gols na temporada: ${P.name} é o nome do ano.`);
+  }
+  C.tot.g += s.g; C.tot.a += s.a; C.tot.ap += s.ap; C.tot.tit += s.tit.filter((t) => !/Bola/.test(t)).length; C.trophies.push(...s.tit);
+  C.rep = clamp(C.rep + s.g * 0.3 + s.tit.length * 4 + (s.ap > 25 ? 3 : -2), -30, 100);
+  // natural growth toward the hidden potential, decline with age
+  const age = C.age, gap = C.pot - C.r;
+  let dv = age < 21 ? gap * 0.25 + 1 : age < 25 ? gap * 0.3 : age < 28 ? gap * 0.35 : age < 31 + C.long ? 0 : age < 33 + C.long ? -2 : -3.5;
+  C.r = clamp(Math.round(C.r + dv + (Math.random() - 0.5) * 3), 40, 99);
+  s.r = C.r;
+  C.seasons.push(s);
+  C.ban = C.ban === 1 && !s.banServed ? (s.banServed = 1, 2) : 0;
+  C.age++; C.year++;
+  // retirement or the transfer window
+  if (C.age > 34 + C.long && (C.r < 72 || C.age >= 39 || Math.random() < (C.age - 33 - C.long) * 0.25)) { C.done = true; C.verdict = lgVerdict(C); if (C.dopeCaught) C.verdict = [C.verdict[0], C.verdict[1] + ' (A mancha do doping ficou na biografia.)']; return; }
+  C.offers = cpOffers(); C.phase = 'window';
+}
+function cpOffers() { // clubs that want him this window (by rating and reputation), plus staying
+  const P = UI.cp, C = P.C, out = [], seen = new Set([C.club]);
+  const top = LG_LVL.findIndex((v, i) => i > 0 && C.r + C.rep / 25 < v - 2); const maxL = top < 0 ? 5 : Math.max(1, top);
+  for (let i = 0; i < 4; i++) {
+    const lvl = clamp(maxL - rint(0, 2), 1, 5), c = lgPickClub(P.nat, lvl, C.club); if (seen.has(c)) continue; seen.add(c);
+    const play = clamp((C.r - LG_LVL[lvl] + 8) / 12, 0.1, 1);
+    out.push({ club: c, lvl, play: play > 0.85 ? 'titular' : play > 0.5 ? 'rodízio' : 'reserva', wage: Math.round([0, 5, 25, 80, 180, 320][lvl] * (0.8 + Math.random() * 0.5)) });
+  }
+  return out.sort((a, b) => b.lvl - a.lvl);
+}
+act('cpPlay', () => { const C = UI.cp.C; if (C.phase === 'first') { cpHalf(); const ev = CP_EVENTS.slice().sort(() => Math.random() - 0.5).slice(0, 3); C.card = ev.map((e) => e.k); C.phase = 'choice'; } else if (C.phase === 'second') { cpHalf(); cpEndSeason(); } render(); });
+act('cpChoose', (el) => { const C = UI.cp.C, e = CP_EVENTS.find((x) => x.k === el.dataset.k); if (!e || C.phase !== 'choice') return; const msg = e.run(C); C.r = clamp(C.r, 40, 99); C.cur.news.push(`${e.t}: ${msg}`); C.last = msg; C.phase = 'second'; render(); });
+act('cpMove', (el) => { const C = UI.cp.C, i = +el.dataset.i; if (i >= 0) { const o = C.offers[i]; C.cur && 0; C.log.push(`${C.year}: ${C.club} → ${o.club}`); C.seasons[C.seasons.length - 1].move = o.club; C.club = o.club; C.lvl = o.lvl; } C.offers = null; cpStartSeason(); render(); });
+act('cpRetire', () => { const C = UI.cp.C; C.done = true; C.verdict = lgVerdict(C); render(); });
+function viewCopeiro() {
+  const P = UI.cp;
+  const top = `<div class="md-top"><button class="btn" data-a="cpBack">‹ Menu</button><div class="md-title"><span class="ic">🏆</span>Modo Copeiro</div><span class="grow"></span></div>`;
+  if (P.step === 'create') {
+    return `<div class="page md-page">${top}<div class="panel" style="max-width:760px"><h2 class="disp" style="margin-top:0">Crie seu jogador</h2>
+      <p class="muted" style="margin-top:0">Você não escolhe os atributos: o talento é uma surpresa. Você decide os treinos, as loucuras do meio da temporada e para onde se transferir.</p>
+      <div class="field"><label for="cp-name">Nome</label><input id="cp-name" class="input" maxlength="24" value="${esc(P.name)}" placeholder="nome do jogador"></div>
+      <div class="muted up" style="font-size:11px;margin-top:8px">Posição</div><div class="row wrap" style="gap:6px">${CP_POS.map(([k, l]) => `<button class="btn sm ${P.pos === k ? 'primary' : ''}" data-a="cpSet" data-k="pos" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="muted up" style="font-size:11px;margin-top:10px">Nacionalidade (você começa num clube pequeno do seu país)</div><div class="row wrap" style="gap:6px">${LG_NATS.map(([c, n]) => `<button class="btn sm ${P.nat === c ? 'primary' : ''}" data-a="cpSet" data-k="nat" data-v="${c}">${wcFlag(c, 16)} ${esc(n)}</button>`).join('')}</div>
+      <div class="muted up" style="font-size:11px;margin-top:10px">Pé</div><div class="row" style="gap:6px">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="btn sm ${P.foot === k ? 'primary' : ''}" data-a="cpSet" data-k="foot" data-v="${k}">${l}</button>`).join('')}</div>
+      <div style="margin-top:14px"><button class="btn gold lg" data-a="cpBegin">⚽ Começar aos 16 anos</button></div></div></div>`;
+  }
+  const C = P.C, s = C.cur;
+  let action = '';
+  if (C.done) action = `<div class="panel lg-verdict"><div class="muted up">Fim da carreira · veredito</div><div class="disp">${C.verdict[0]}</div><p>${esc(C.verdict[1])}</p><div class="row wrap" style="gap:8px;justify-content:center"><button class="btn primary" data-a="openCopeiro">Nova carreira</button><button class="btn" data-a="cpBack">Menu</button></div></div>`;
+  else if (C.phase === 'first') action = `<div class="panel cp-act"><div class="grow"><b>Temporada ${C.year}</b> · ${C.age} anos · ${esc(C.club)}${C.ban ? ' · <span style="color:var(--loss)">suspenso</span>' : ''}</div><button class="btn gold lg" data-a="cpPlay">▶ Jogar o 1º turno</button></div>`;
+  else if (C.phase === 'choice') action = `<div class="panel"><h3>Meio da temporada <span class="sub">${s.ap} jogos, ${s.g} gols e ${s.a} assistências no 1º turno · escolha o que fazer</span></h3><div class="cp-cards">${C.card.map((k) => { const e = CP_EVENTS.find((x) => x.k === k); return `<button class="cp-card ${k === 'dope' ? 'risk' : ''}" data-a="cpChoose" data-k="${k}"><b>${esc(e.t)}</b><span>${esc(e.d)}</span></button>`; }).join('')}</div></div>`;
+  else if (C.phase === 'second') action = `<div class="panel cp-act"><div class="grow">${C.last ? `<div>📰 ${esc(C.last)}</div>` : ''}<div class="muted">Overall agora: <b>${C.r}</b></div></div><button class="btn gold lg" data-a="cpPlay">▶ Jogar o 2º turno</button></div>`;
+  else if (C.phase === 'window') { const L = C.seasons[C.seasons.length - 1];
+    action = `<div class="panel"><h3>Janela de transferências <span class="sub">fim de ${L.year}: ${L.ap} jogos · ${L.g} gols · ${L.a} assist. · overall ${C.r}</span></h3>${L.tit.length ? `<div class="row wrap" style="gap:4px;margin-bottom:8px">${L.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="col" style="gap:6px">${C.offers.map((o, i) => `<div class="cp-offer"><div class="grow"><b>${esc(o.club)}</b><small>${'★'.repeat(o.lvl)}${'☆'.repeat(5 - o.lvl)} · seria ${o.play} · ${o.wage} mil/sem</small></div><button class="btn sm primary" data-a="cpMove" data-i="${i}">Transferir</button></div>`).join('') || '<div class="muted">Nenhuma proposta nesta janela.</div>'}
+      <div class="cp-offer"><div class="grow"><b>Ficar no ${esc(C.club)}</b><small>${'★'.repeat(C.lvl)}${'☆'.repeat(5 - C.lvl)}</small></div><button class="btn sm" data-a="cpMove" data-i="-1">Ficar</button></div></div>
+      ${C.age >= 33 ? '<div style="margin-top:8px"><button class="btn sm" data-a="cpRetire">Pendurar as chuteiras</button></div>' : ''}</div>`; }
+  const rows = C.seasons.slice().reverse().map((x) => `<tr><td>${x.year}</td><td>${x.age}</td><td>${esc(x.club)}${x.move ? ` <span class="muted">→ ${esc(x.move)}</span>` : ''}</td><td class="n"><b>${x.r}</b></td><td class="n">${x.ap}</td><td class="n">${x.g}</td><td class="n">${x.a}</td><td>${x.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join(' ')}</td></tr>`).join('');
+  const news = (C.phase === 'window' || C.done ? (C.seasons[C.seasons.length - 1] || {}).news : s && s.news) || [];
+  return `<div class="page md-page">${top}<div class="lg-wrap"><div class="col" style="gap:12px">${action}
+      ${news.length ? `<div class="panel lg-news"><div class="muted up" style="font-size:11px">Manchetes</div>${news.map((n) => `<div class="lg-hl">📰 ${esc(n)}</div>`).join('')}</div>` : ''}
+      <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} pela seleção</span></h3>${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">G</th><th class="n">A</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A primeira temporada vai começar.</div>'}</div></div>
+    <div class="lg-side"><div class="lg-card ${C.r >= 88 ? 'sp' : C.r >= 80 ? 'au' : C.r >= 70 ? 'ag' : 'cu'}"><div class="lg-o"><b>${C.r}</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name)}</div><div class="lg-sub">${wcFlag(P.nat, 16)} ${C.age} anos · ${esc(C.club)}</div>
+      <div class="lg-at"><div><span>REP</span><b>${Math.round(C.rep)}</b></div><div><span>MORAL</span><b>${Math.round(C.mor)}</b></div><div><span>TÍT.</span><b>${C.tot.tit}</b></div><div><span>GOLS</span><b>${C.tot.g}</b></div></div></div>
+      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3><div class="row wrap" style="gap:4px">${C.trophies.length ? C.trophies.map((t) => `<span class="chip">${esc(t)}</span>`).join('') : '<span class="muted">Nenhum ainda.</span>'}</div>
+      <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
+}
+
 function viewStart() {
   const has = SAVES.length > 0;
   if (uiOn('fx')) setTimeout(() => StartFX.mount(), 0);
@@ -9129,6 +9288,7 @@ function viewStart() {
         ${has ? `<button class="menu-btn" data-a="openSaves"><span class="ic">▶</span><span>Continuar<small>${SAVES.length} ${SAVES.length === 1 ? 'save salvo' : 'saves salvos'} · último: ${esc(SAVES[0].team)}</small></span></button>` : ''}
         <button class="menu-btn" data-a="openPlayerCareer"><span class="ic">🧑‍🎓</span><span>Carreira de jogador<small>Seja um jovem craque: treine, jogue só com o seu jogador e suba de clube</small></span></button>
         <button class="menu-btn" data-a="openDraft"><span class="ic">🎲</span><span>Draft das Copas<small>Sorteie seleções históricas, escale 11 craques e tente ganhar a Copa</small></span></button>
+        <button class="menu-btn" data-a="openCopeiro"><span class="ic">🏆</span><span>Modo Copeiro<small>Crie um jogador, decida treinos (e loucuras) e escolha para onde se transferir</small></span></button>
         <button class="menu-btn" data-a="openLegend"><span class="ic">🧬</span><span>Lenda Híbrida<small>Roube um atributo de 8 lendas e viva a carreira do seu craque</small></span></button>
         <button class="menu-btn" data-a="openFriendly"><span class="ic">🎮</span><span>Amistoso<small>Partida 2D contra o computador com qualquer time do jogo</small></span></button>
         <button class="menu-btn" data-a="openFriendlyNet"><span class="ic">🌐</span><span>Amistoso online<small>Sala com código: jogue contra um amigo, com intervalo e mentalidade</small></span></button>
@@ -10279,6 +10439,7 @@ const PC_HAIRS = ['#16100c', '#2b1d14', '#4b3121', '#7a5230', '#c9a061', '#0d0d0
 const PC_DARK = new Set(['NGA', 'GHA', 'CIV', 'SEN', 'CMR', 'MLI', 'COD', 'BFA', 'GUI', 'GAB', 'ANG', 'ZAM', 'TOG', 'BEN', 'JAM', 'HAI', 'CUW', 'RSA', 'CPV', 'GAM', 'GNB', 'EQG', 'KEN', 'UGA', 'MOZ', 'ZIM', 'TRI', 'SUR', 'CGO', 'SLE', 'LBR', 'TAN', 'ETH', 'SUD', 'BDI', 'RWA', 'MTN', 'NIG', 'CTA', 'CHA']);
 const PC_MIXED = new Set(['BRA', 'COL', 'FRA', 'ENG', 'NED', 'BEL', 'POR', 'USA', 'CAN', 'ECU', 'VEN', 'PAN', 'CRC', 'HON', 'URU', 'SWE', 'GER', 'SUI', 'MAR', 'ALG', 'TUN', 'EGY', 'KSA', 'QAT', 'IRN', 'TUR']);
 function pcLook(p) {
+  if (p.look2) { const L = p.look2; return { skin: PC_SKINS[L.skin] || PC_SKINS[1], hair: PC_HAIRS[L.hair] || PC_HAIRS[0], hs: L.hs || 0, beard: L.beard ? 2 : 0, brow: 1.4, jaw: L.jaw || 1 }; }
   const h = hashStr(String(p.id) + (p.n || '')) >>> 0; // unsigned: a negative hash gave negative indexes (no hair, broken face)
   let si;
   if (PC_DARK.has(p.nat)) si = 3 + (h % 3);
@@ -10694,10 +10855,36 @@ act('toggleCall', (el) => {
 });
 act('autoCall', () => { const t = S.teams[S.user.team]; autoCallUp(t.code, true); render(); toast('Convocação atualizada.'); });
 
+// coaching philosophies: ready packages (formation, mentality, style and team instructions) inspired by famous coaches' ideas
+const COACH_PHIL = [
+  { k: 'tiki', n: 'Tiki-taka', who: 'estilo Guardiola', ic: '🔵', form: '4-3-3', ment: 1, sty: 'poss', ti: { depth: 1, width: 1, box: 0, press: 1, build: -1 }, d: 'Posse, passes curtos, laterais por dentro e pressão logo após perder a bola.' },
+  { k: 'gegen', n: 'Gegenpressing', who: 'estilo Klopp', ic: '⚡', form: '4-3-3', ment: 1, sty: 'press', ti: { depth: 1, width: 0, box: 1, press: 2, build: 1 }, d: 'Pressão intensa para recuperar a bola perto do gol rival e atacar rápido.' },
+  { k: 'emery', n: 'Bloco compacto e transição', who: 'estilo Unai Emery', ic: '🧠', form: '4-4-2', ment: 0, sty: 'counter', ti: { depth: 0, width: -1, box: 0, press: 0, build: 1 }, d: 'Time curto entre as linhas, estudo do rival e saída rápida em velocidade.' },
+  { k: 'cholo', n: 'Cholismo', who: 'estilo Simeone', ic: '🛡', form: '4-4-2', ment: -1, sty: 'counter', ti: { depth: -1, width: -1, box: -1, press: 0, build: 1 }, d: 'Defesa de aço, duelos e contra-ataque mortal. Ganha jogo grande por 1 a 0.' },
+  { k: 'retranca', n: 'Retranca italiana', who: 'estilo catenaccio', ic: '🧱', form: '5-3-2', ment: -2, sty: 'counter', ti: { depth: -2, width: -1, box: -1, press: -1, build: 1 }, d: 'Linha baixa com cinco atrás; o objetivo é não sofrer gol.' },
+  { k: 'total', n: 'Futebol total', who: 'estilo Cruyff', ic: '🟧', form: '4-3-3', ment: 2, sty: 'press', ti: { depth: 2, width: 1, box: 1, press: 2, build: 0 }, d: 'Todo mundo ataca e defende, linha altíssima e troca constante de posições.' },
+  { k: 'ance', n: 'Equilíbrio e talento', who: 'estilo Ancelotti', ic: '🤝', form: '4-3-3', ment: 0, sty: 'bal', ti: { depth: 0, width: 0, box: 0, press: 0, build: 0 }, d: 'Deixa os craques decidirem, sem extremos: o time se adapta ao jogo.' },
+  { k: 'abel', n: 'Intensidade e bola parada', who: 'estilo Abel Ferreira', ic: '🟢', form: '4-2-3-1', ment: 0, sty: 'counter', ti: { depth: 0, width: 0, box: 1, press: 1, build: 1 }, d: 'Muita intensidade, contra-ataque e força nas jogadas de bola parada.' },
+  { k: 'tele', n: 'Futebol-arte', who: 'estilo Telê Santana', ic: '🇧🇷', form: '4-2-2-2', ment: 1, sty: 'wings', ti: { depth: 0, width: 1, box: 1, press: 0, build: 0 }, d: 'Toque de bola bonito, meias criativos e laterais que viram pontas.' },
+  { k: 'mou', n: 'Ônibus estacionado', who: 'estilo Mourinho', ic: '🚌', form: '4-5-1', ment: -1, sty: 'long', ti: { depth: -1, width: -1, box: -1, press: -1, build: 2 }, d: 'Fecha os espaços, joga com o relógio e decide numa bola longa.' },
+];
+function applyCoachPhil(k) {
+  const t = S.teams[S.user.team], p = COACH_PHIL.find((x) => x.k === k); if (!p || !FORMATIONS[p.form]) return null;
+  const changed = t.form !== p.form;
+  t.form = p.form; t.ment = p.ment; t.sty = p.sty; t.ti = Object.assign({}, p.ti); t.phil = p.k;
+  if (changed) { const lu = autoLineup(squadOf(t.id).filter((q) => !isInjured(q) && !isSuspended(q)), t.form); t.xi = lu.xi; t.bench = lu.bench.slice(0, 12); }
+  return p;
+}
+act('philUse', (el) => { const p = applyCoachPhil(el.dataset.k); if (p) toast(`${p.ic} ${p.n} (${p.who}) ativado: ${p.form}, ${mentLabel(p.ment)}, ${STYLES[p.sty].n}.`); UI.philOpen = true; render(); });
+function philPanel(t) {
+  return `<details class="panel" style="padding:10px 14px" ${UI.philOpen ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">🧑‍🏫 Filosofias de técnico <span class="muted" style="font-weight:400">${t.phil ? `· ativa: ${esc((COACH_PHIL.find((x) => x.k === t.phil) || {}).n || '')}` : '(um clique muda esquema, mentalidade, estilo e instruções)'}</span></summary>
+    <div class="phil-grid">${COACH_PHIL.map((p) => `<button class="phil ${t.phil === p.k ? 'on' : ''}" data-a="philUse" data-k="${p.k}"><span class="phil-ic">${p.ic}</span><span class="grow"><b>${esc(p.n)}</b><small>${esc(p.who)} · ${p.form} · ${esc(STYLES[p.sty].n)}</small><em>${esc(p.d)}</em></span></button>`).join('')}</div>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Nomes de técnicos só indicam a inspiração. Depois de ativar, você pode ajustar tudo à mão e salvar como tática pronta.</p></details>`;
+}
 // ready-made tactics: formation + mentality + style (+ the lineup), switched on in one tap before or during a match
 function tacticsPanel(t) {
   const list = tacticPresets();
-  return `<details class="panel" style="padding:10px 14px" ${list.length || UI.tacOpen ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">🎯 Táticas prontas <span class="muted" style="font-weight:400">(${list.length}/8)</span></summary>
+  return philPanel(t) + `<details class="panel" style="padding:10px 14px" ${list.length || UI.tacOpen ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">🎯 Táticas prontas <span class="muted" style="font-weight:400">(${list.length}/8)</span></summary>
     <div class="col" style="gap:6px;margin-top:10px">${list.length ? list.map((q) => `<div class="row wrap" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(q.name)}</b><span class="muted grow" style="font-size:13px">${esc(q.form)} · ${esc(mentLabel(q.ment))} · ${esc(STYLES[q.sty || 'bal'].n)}</span>
       <button class="btn xs primary" data-a="tpUse" data-id="${q.id}">Ativar</button><button class="btn xs" data-a="tpUpd" data-id="${q.id}" title="Grava a formação, mentalidade, estilo e escalação atuais nesta tática">Atualizar</button><button class="btn xs" data-a="tpDel" data-id="${q.id}">Excluir</button></div>`).join('') : '<div class="muted" style="font-size:13px">Monte a escalação, a formação, a mentalidade e o estilo e salve aqui. Na hora do jogo (inclusive no 2D), é só ativar.</div>'}</div>
     <div class="row wrap" style="gap:8px;margin-top:10px"><input id="tp-name" class="input" style="max-width:220px" maxlength="24" placeholder="Nome (ex.: Contra-ataque 4-4-2)"><button class="btn sm" data-a="tpSave">Salvar tática atual</button></div></details>`;
@@ -14366,7 +14553,7 @@ const Game2D = (() => {
     sp.dri += B('firsttouch', 2, 5) + B('technical', 1, 4) + B('trickster', 2, 5) + B('press', 1, 4) + B('rapid', 1, 3);
     sp.gkRef += B('footwork', 3, 9); sp.gkDiv += B('farreach', 3, 9); sp.gkHan += B('deflector', 2, 6) + B('crossclaimer', 2, 6); sp.gkKic += B('farthrow', 3, 9);
     sp.staF = 1 + B('relentless', 0.15, 0.45);
-    const lk = S.pl && S.pl.look && p.id === S.pl.pid ? S.pl.look : null; // the player-career look chosen by the user
+    const lk = S.pl && S.pl.look && p.id === S.pl.pid ? S.pl.look : p.look2 || null; // the player-career look chosen by the user (or an admin-made player's)
     if (lk) Object.assign(sp, { skin: SKINS[lk.skin] || sp.skin, hair: HAIRS[lk.hair] || sp.hair, hs: lk.hs != null ? lk.hs : sp.hs, beard: !!lk.beard, boots: lk.boots || null, num: lk.num || sp.num });
     sp.stars = sp.gk ? 1 : skillStars(sp.dri);
     if (natGK) Object.assign(sp, { pas: sp.gkKic, sho: 40, dri: 40, def: 45 });
@@ -15410,7 +15597,19 @@ const Game2D = (() => {
   }
 
   // ------------------------------------------------------------------ main step
+  // the Gigarrafa: when the ball does not come to him for a long while, he sits down on the grass and cries
+  function gigTick(dt) {
+    if (G.state !== 'play') return;
+    for (const sp of G.players) {
+      if (sp.out || !sp.p || !sp.p.gig || sp.gk) continue;
+      if (sp.sadT > 0) { sp.sadT -= dt; sp.fall = Math.max(sp.fall || 0, 0.25); sp.vx = sp.vy = sp.wx = sp.wy = 0; if (sp.sadT <= 0) sp.fall = 0.2; continue; }
+      if (G.ball.owner === sp) { sp.nb = 0; continue; }
+      sp.nb = (sp.nb || 0) + dt;
+      if (sp.nb > 32 && Math.hypot(G.ball.x - sp.x, G.ball.y - sp.y) > 10) { sp.sadT = 5.5; sp.nb = 0; say(`${pidName(sp.pid)} sentou no chão e começou a chorar: a bola não chega nele! 😭`, 3); }
+    }
+  }
   function step(dt) {
+  try { gigTick(dt); } catch (e) { /* */ }
     G.time += dt;
     if (G.state !== 'replay') stepStaff(dt);
     if (G.gkRush > 0) G.gkRush -= dt;
@@ -17277,7 +17476,10 @@ const Game2D = (() => {
     G.celebr = celebrant ? { scorer: celebrant, cx: b.x < PW / 2 ? 3 : PW - 3, cy: goalTop ? 4 : PL - 4, kind: null, t0: G.time, lastK: null, lastT: -9 } : null;
     const mine = !!G.celebr && celebrant.team === 0 && !G.auto && !G.solo;
     if (G.celebr && !mine) { const ks = Object.keys(CELEBS); G.celebr.kind = ks[Math.floor(Math.random() * ks.length)]; }
-    G.state = 'goal'; G.stateT = mine ? 3.8 : 2.8;
+    const gig = G.celebr && celebrant.p && celebrant.p.gig;
+    if (gig) { Object.assign(G.celebr, { kind: 'salute', lock: 1, cx: celebrant.x < PW / 2 ? 0.8 : PW - 0.8, cy: clamp(celebrant.y, 10, PL - 10) }); }
+    G.state = 'goal'; G.stateT = gig ? 4.6 : mine ? 3.8 : 2.8;
+    if (gig) setTimeout(() => { if (G && G.celebr && G.celebr.lock) { say(`${pidName(celebrant.pid)} na beirada do campo: “ESTE É PARA A PATELA!”`, 4); banner('“ESTE É PARA A PATELA!”', 2.4); } }, 1300);
     if (mine) hint('COMEMORE! Toque os botões: CHUTE=joelhada · PASSE=aviãozinho · LANÇAR=mortal · FINTA=silêncio · GIRO=dança · TROCAR=agradece · SUPER=abraço · ou combine 2 (PASSE+CHUTE ❤️)'); G.nextKick = 1 - team;
     G.restartHold = true;
     G.pk = null;
@@ -17319,6 +17521,7 @@ const Game2D = (() => {
   const CEL_GROUP = { huddle: 1.3, wave: 3.4, fire: 1.1, drum: 2.0, king: 2.6, zen: 1.8, heart: 2.4, baby: 2.0, salute: 2.4, robot: 2.2, bow: 2.2, conga: 3.2 };
   function celebInput(k) {
     const c = G.celebr;
+    if (c && c.lock) return true; // the Gigarrafa always celebrates the same way
     if (!c || c.scorer.team !== 0 || !CEL_SINGLE[k]) return false;
     let kind = CEL_SINGLE[k];
     if (c.lastK && c.lastK !== k && G.time - c.lastT < 0.5) kind = CEL_COMBO[[c.lastK, k].sort().join('+')] || kind;
@@ -17781,7 +17984,8 @@ const Game2D = (() => {
     const m = G.m;
     root.innerHTML = `<canvas class="g2-main" aria-label="Partida jogável"></canvas>
       <div class="g2d-hud">
-        <div class="sb">${teamBox(m.h, 0)}<span class="sb-score"><b id="g2-h">0</b><i>x</i><b id="g2-a">0</b></span>${teamBox(m.a, 1)}<span class="sb-clock" id="g2-clock">0'</span></div>
+        <div class="sb-wrap" style="${(() => { try { return S.comps && S.comps[m.c] ? compVars(S.comps[m.c]) : ''; } catch (e) { return ''; } })()}">${(() => { const c = S.comps && S.comps[m.c]; if (!c) return ''; let tr = ''; try { tr = trophySVG(c.key, 22); } catch (e) { /* */ } const th = compTheme(c); return `<div class="sb-comp">${tr ? `<span class="sb-tr">${tr}</span>` : ''}<span>${esc(th.tag)}</span>${m.tie && m.leg === 2 ? '<span class="sb-agg" id="g2-agg"></span>' : m.leg === 1 ? '<span class="sb-agg">IDA</span>' : ''}</div>`; })()}
+        <div class="sb ${S.comps && S.comps[m.c] ? 'themed' : ''}">${teamBox(m.h, 0)}<span class="sb-score"><b id="g2-h">0</b><i>x</i><b id="g2-a">0</b></span>${teamBox(m.a, 1)}<span class="sb-clock" id="g2-clock">0'</span></div></div>
         <div class="row" style="gap:8px"><button class="pill" id="g2-snd" aria-label="Som">${G2PREF.sound === false ? '🔇' : '🔊'}</button><button class="pill" id="g2-pause" aria-label="Pausar">❚❚</button></div>
       </div>
       <canvas class="g2-radar" aria-hidden="true"></canvas>
@@ -18120,12 +18324,19 @@ const Game2D = (() => {
         <div class="muted up" style="font-size:11px;margin-top:10px">Formação</div><div class="seg wrapseg" style="justify-content:center;margin-top:4px">${FORMATION_LIST.map((f) => `<button class="${side.form === f ? 'on' : ''}" data-tf="${f}">${f}</button>`).join('')}</div>
         <div class="row" style="justify-content:center;margin-top:14px"><button class="btn primary" data-g="back">Voltar</button></div>`;
     } else if (subMode) {
-      const side = st.sides[k];
+      // the whole team on a pitch: tap a starter, then a substitute (to bring him on) or another starter (to swap their positions)
+      const side = st.sides[k], slots = FORMATIONS[side.form] || FORMATIONS['4-3-3'];
       const bench = side.bench.filter((b) => !side.on.includes(b) && !side.out.includes(b));
-      body = `<h2>Substituições <span class="muted" style="font-size:16px">restam ${st.subsLeft[k]}</span></h2>
-        <div class="grid g2" style="text-align:left;margin-top:10px"><div class="col" style="gap:4px"><div class="muted up" style="font-size:11px">Sai</div>${side.on.map((pid, i) => { const p = S.players[pid]; return p ? `<button class="bp ${G.subOut === i ? 'sel' : ''}" data-i="${i}">${posBadge(side.slotsOn[i])}<span class="grow">${esc(p.s || p.n)}</span>${ovrBadge(p.o)}${formTag(p)}</button>` : ''; }).join('')}</div>
-        <div class="col" style="gap:4px"><div class="muted up" style="font-size:11px">Entra</div>${bench.map((pid) => { const p = S.players[pid]; return p ? `<button class="bp" data-in="${pid}">${posBadge(p.p)}<span class="grow">${esc(p.s || p.n)}</span>${ovrBadge(p.o)}${formTag(p)}</button>` : ''; }).join('') || '<div class="muted">Sem reservas.</div>'}</div></div>
-        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn primary" data-g="back">Voltar</button></div>`;
+      const sel = G.subOut;
+      const fitOf = (pid) => { const sp = G.players.find((q) => q.side === k && q.pid === pid && !q.out); const v = sp && (sp.sta != null ? sp.sta : sp.stam != null ? sp.stam : null); return v == null ? null : Math.round(v > 1.5 ? v : v * 100); };
+      const dot = (pid, i) => { const p = S.players[pid]; if (!p) return ''; const xy = slots[i] || ['', 50, 50], f = fitOf(pid);
+        return `<button class="lu-dot ${sel === i ? 'sel' : ''} ${sel != null && sel !== i ? 'tgt' : ''}" style="left:${xy[1]}%;top:${(96 - xy[2] * 1.08).toFixed(1)}%" data-i="${i}"><span class="lu-pos">${esc(side.slotsOn[i] || xy[0])}</span><b>${esc(p.s || p.n)}</b><span class="lu-ovr">${p.o}</span>${f != null ? `<i class="lu-fit"><em style="width:${clamp(f, 0, 100)}%"></em></i>` : ''}</button>`; };
+      body = `<h2>Escalação e substituições <span class="muted" style="font-size:15px">restam ${st.subsLeft[k]} · ${esc(side.form)}</span></h2>
+        <p class="muted" style="font-size:12.5px;margin:2px 0 8px">${sel == null ? 'Toque num jogador em campo.' : `${esc((S.players[side.on[sel]] || {}).n || '')} selecionado: toque num reserva para colocá-lo, ou em outro titular para trocar os dois de posição.`}</p>
+        <div class="lu-break"><div class="lu-pitch">${side.on.map((pid, i) => (pid ? dot(pid, i) : '')).join('')}</div>
+          <div class="lu-bench"><div class="muted up" style="font-size:11px">Banco</div>${bench.map((pid) => { const p = S.players[pid]; return p ? `<button class="bp ${sel != null ? 'tgt' : ''}" data-in="${pid}">${posBadge(p.p)}<span class="grow">${esc(p.s || p.n)}</span>${ovrBadge(p.o)}${formTag(p)}</button>` : ''; }).join('') || '<div class="muted">Sem reservas disponíveis.</div>'}
+          ${side.out && side.out.length ? `<div class="muted up" style="font-size:11px;margin-top:8px">Saíram</div>${side.out.map((pid) => `<div class="muted" style="font-size:12px">${esc((S.players[pid] || {}).n || '')}</div>`).join('')}` : ''}</div></div>
+        <div class="row" style="justify-content:center;margin-top:12px;gap:8px"><button class="btn" data-g="tac">🎯 Táticas</button><button class="btn primary" data-g="back">Voltar</button></div>`;
     } else {
       const inShootout = !!G.shootout;
       body = `<h2>Pausa</h2><p class="muted">${esc(teamName(m.h))} ${st.score[0]} x ${st.score[1]} ${esc(teamName(m.a))} · ${inShootout ? 'pênaltis' : clockLabel()}</p>
@@ -18159,7 +18370,18 @@ const Game2D = (() => {
       else if (t.dataset.g === 'back') { G.tacView = false; if (fromBreak) showBreak(hud.breakKind || 'half'); else renderPause(false); }
       else if (t.dataset.g === 'sim') { hud.pause.hidden = true; simulateRest(); }
       else if (t.dataset.g === 'trquit') { G.trResult = null; trainClose(); }
-      else if (t.dataset.i !== undefined) { G.subOut = +t.dataset.i; renderPause(true, fromBreak); }
+      else if (t.dataset.i !== undefined) {
+        const j = +t.dataset.i, side = st.sides[k];
+        if (G.subOut != null && G.subOut !== j) { // two starters: they swap places (not with the goalkeeper)
+          const i = G.subOut, gk = side.slotsOn.indexOf('GK');
+          if (i === gk || j === gk) { toast('O goleiro só sai por substituição.', true); G.subOut = null; renderPause(true, fromBreak); return; }
+          const pi = side.on[i], pj = side.on[j]; side.on[i] = pj; side.on[j] = pi;
+          const si = G.players.find((p) => p.side === k && p.slot === i && !p.out), sj = G.players.find((p) => p.side === k && p.slot === j && !p.out);
+          if (si && sj && S.players[pi] && S.players[pj]) { applyPlayer(si, S.players[pj]); applyPlayer(sj, S.players[pi]); }
+          toast('Posições trocadas.'); G.subOut = null;
+        } else G.subOut = G.subOut === j ? null : j;
+        renderPause(true, fromBreak);
+      }
       else if (t.dataset.in !== undefined) {
         if (G.subOut == null) { toast('Escolha primeiro quem sai.', true); return; }
         if (st.subsLeft[k] <= 0) { toast('Sem substituições restantes.', true); return; }
@@ -18215,7 +18437,8 @@ const Game2D = (() => {
     if (dfn !== hud.lastDef) { hud.lastDef = dfn; root.classList.toggle('def', dfn); }
     const s = G.st.score;
     const key = s[0] + ':' + s[1];
-    if (key !== hud.lastScore || force) { hud.h.textContent = s[0]; hud.a.textContent = s[1]; hud.lastScore = key; }
+    if (key !== hud.lastScore || force) { hud.h.textContent = s[0]; hud.a.textContent = s[1]; hud.lastScore = key;
+      const ag = root && root.querySelector('#g2-agg'); if (ag) { try { const [bh, ba] = tieAggregateBefore(G.m); ag.textContent = `AGREGADO ${bh + s[0]} × ${ba + s[1]}`; } catch (e) { ag.textContent = ''; } } }
   }
 
   // ------------------------------------------------------------------ rendering
@@ -19058,6 +19281,13 @@ const Game2D = (() => {
     ctx.restore();
   }
   function drawPlayer(p, X, Y, s) {
+    if (p.sadT > 0 && !p._sd && G.state !== 'replay') { // sitting and crying
+      p._sd = 1; drawPlayer(p, X, Y, s); p._sd = 0;
+      const t = G.time;
+      for (let i = 0; i < 6; i++) { const a = ((t * 1.6 + i / 6) % 1), sd = i % 2 ? 1 : -1; ctx.globalAlpha = 1 - a; ctx.fillStyle = '#6fc3ff'; ctx.beginPath(); ctx.ellipse(X + sd * s * (0.18 + a * 0.35), Y - s * (1.0 - a * 0.7), s * 0.06, s * 0.09, 0, 0, Math.PI * 2); ctx.fill(); }
+      ctx.globalAlpha = 1; ctx.font = `${Math.round(s * 0.7)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('😭', X, Y - s * 1.55 + Math.sin(t * 5) * s * 0.05);
+      return;
+    }
     const kit = p.kitOv || (p.gk ? G.gkKits[p.side] : G.kits[p.side]);
     const rp = G.state === 'replay';
     const sliding = rp ? p.rSlide : p.slide > 0;
@@ -21689,10 +21919,98 @@ act('adminOpen', () => {
   openModal(() => {
     const A = UI.adm, t = S.teams[S.user.team];
     if (!A.ok) return modalShell('🔐 Admin', `<p class="muted" style="margin:0 0 12px">Digite o código para liberar o painel.</p><div class="field"><label for="adm-code">Código</label><input id="adm-code" class="input" type="password" inputmode="numeric" autocomplete="off" maxlength="12" data-a="admCode" data-live="1"></div><div id="adm-msg" class="muted" style="color:var(--loss);min-height:20px;margin-top:6px"></div>`, '<button class="btn" data-a="closeModal">Cancelar</button><button class="btn gold" data-a="admCheck">Entrar</button>');
-    return modalShell('🔐 Admin', `<p style="margin:0 0 4px">Caixa de <b>${esc(t.n)}</b>: <b>${money(t.budget)}</b></p><p class="muted" style="margin:0 0 12px">Escolha o valor a injetar.</p>
+    const tab = A.tab || 'money';
+    const tabs = `<div class="seg" style="margin-bottom:12px">${[['money', '💰 Dinheiro'], ['make', '🧬 Criar jogador'], ['icons', '⭐ Ícones']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="admTab" data-v="${k}">${l}</button>`).join('')}</div>`;
+    if (tab === 'make') return modalShell('🔐 Admin', tabs + admMakeTab(), '<button class="btn" data-a="closeModal">Fechar</button>');
+    if (tab === 'icons') return modalShell('🔐 Admin', tabs + admIconsTab(), '<button class="btn" data-a="closeModal">Fechar</button>');
+    return modalShell('🔐 Admin', tabs + `<p style="margin:0 0 4px">Caixa de <b>${esc(t.n)}</b>: <b>${money(t.budget)}</b></p><p class="muted" style="margin:0 0 12px">Escolha o valor a injetar.</p>
       <div class="row wrap" style="gap:8px">${ADMIN_AMOUNTS.map(([v, l]) => `<button class="btn ${A.amt === v ? 'gold' : ''}" data-a="admAmt" data-v="${v}">${l}</button>`).join('')}</div>`,
     '<button class="btn" data-a="closeModal">Fechar</button><button class="btn gold" data-a="admInject">💰 Injetar</button>');
-  }, { size: 'narrow' });
+  }, { size: 'wide' });
+});
+// ---------- admin: create players (any overall, name, photo and face), the Gigarrafa 99 and the icons
+const ICON_EXTRA = [
+  ['Marco van Basten', 'NED', 'ATA', 85, 96, 82, 88, 35, 85, 92, 88], ['Ruud Gullit', 'NED', 'MEI', 86, 88, 88, 88, 70, 92, 88, 90], ['Frank Rijkaard', 'NED', 'VOL', 78, 72, 85, 78, 90, 88, 85, 86],
+  ['Alessandro Nesta', 'ITA', 'ZAG', 82, 40, 75, 70, 95, 84, 86, 82], ['Carles Puyol', 'ESP', 'ZAG', 80, 45, 68, 62, 93, 88, 88, 78], ['Philipp Lahm', 'GER', 'LD', 82, 60, 86, 82, 88, 72, 60, 88],
+  ['Rio Ferdinand', 'ENG', 'ZAG', 84, 45, 75, 72, 92, 84, 86, 80], ['Steven Gerrard', 'ENG', 'MC', 80, 87, 90, 82, 75, 85, 78, 90], ['Frank Lampard', 'ENG', 'MC', 76, 89, 88, 80, 70, 82, 80, 89],
+  ['Paul Scholes', 'ENG', 'MC', 70, 84, 94, 82, 68, 72, 65, 95], ['Wayne Rooney', 'ENG', 'ATA', 84, 89, 85, 85, 50, 86, 80, 87], ['Raúl', 'ESP', 'ATA', 82, 91, 80, 86, 40, 74, 78, 88],
+  ['Luís Figo', 'POR', 'PD', 86, 82, 88, 92, 45, 76, 65, 89], ['Rui Costa', 'POR', 'MEI', 76, 82, 92, 88, 45, 68, 60, 94], ['Andriy Shevchenko', 'UKR', 'ATA', 90, 93, 78, 85, 35, 82, 84, 84],
+  ['Francesco Totti', 'ITA', 'MEI', 78, 90, 92, 88, 40, 80, 76, 95], ['Alessandro Del Piero', 'ITA', 'ATA', 82, 90, 86, 90, 35, 72, 68, 90], ['Roberto Baggio', 'ITA', 'MEI', 82, 90, 88, 93, 35, 68, 62, 93],
+  ['Pavel Nedvěd', 'CZE', 'MEI', 84, 86, 86, 86, 62, 82, 70, 88], ['Michael Ballack', 'GER', 'MC', 76, 86, 86, 78, 72, 86, 90, 86], ['Miroslav Klose', 'GER', 'ATA', 78, 88, 72, 74, 40, 80, 94, 80],
+  ["Samuel Eto'o", 'CMR', 'ATA', 94, 90, 76, 86, 40, 80, 78, 82], ['Yaya Touré', 'CIV', 'MC', 80, 82, 88, 84, 78, 92, 80, 88], ['Patrick Vieira', 'FRA', 'VOL', 78, 72, 84, 80, 88, 92, 84, 86],
+  ['Claude Makélélé', 'FRA', 'VOL', 75, 55, 82, 74, 90, 82, 70, 84], ['Iker Casillas', 'ESP', 'GOL', 70, 20, 72, 45, 94, 78, 80, 86], ['Oliver Kahn', 'GER', 'GOL', 60, 20, 70, 40, 94, 90, 86, 86],
+  ['Adriano Imperador', 'BRA', 'ATA', 84, 93, 74, 82, 30, 93, 86, 78], ['Raí', 'BRA', 'MEI', 76, 86, 88, 84, 50, 82, 82, 90], ['Juninho Pernambucano', 'BRA', 'MC', 72, 88, 90, 82, 55, 70, 60, 92],
+].map(([n, c, p, ...v]) => ({ n, c, p, v }));
+const ICONS = (() => { const seen = new Set(), out = []; for (const x of [...LG_POOL, ...ICON_EXTRA]) { const k = x.n.replace(/ \d{4}$/, ''); if (seen.has(k) || /Nazário 2002|Marta/.test(x.n)) continue; seen.add(k); out.push(Object.assign({}, x, { n: k })); } return out; })();
+const LG2GAME = { ATA: 'ST', PD: 'RW', PE: 'LW', MEI: 'CAM', MC: 'CM', VOL: 'CDM', ZAG: 'CB', LD: 'RB', LE: 'LB', GOL: 'GK' };
+function iconOvr(ic) { return ic.p === 'GOL' ? Math.round((ic.v[4] + ic.v[5] + ic.v[6] + ic.v[7]) / 4) : lgOvr(ic.v, ic.p); }
+function adminMakePlayer(o) {
+  const t = S.teams[S.user.team]; if (!t) return null;
+  const pos = o.pos || 'ST', ovr = clamp(Math.round(o.ovr || 80), 30, 99);
+  const nat = S.nations && S.nations[o.nat] ? o.nat : (t.c || 'BRA');
+  const p = generatePlayer({ pos, ovr, nat, age: o.age || 25, potBoost: 0 });
+  p.n = (o.n || 'Jogador').trim(); p.s = (o.s || p.n.split(' ').slice(-1)[0]).trim(); p.pot = clamp(Math.max(ovr, o.pot || ovr), ovr, 99); p.f = o.f || 'R';
+  if (o.a) p.a = o.a.map((v) => clamp(Math.round(v), 20, 99));
+  if (o.look2) p.look2 = o.look2;
+  if (o.gig) p.gig = 1;
+  if (o.icon) p.icon = 1;
+  p.custom = 1;
+  movePlayer(p, t.id, { ct: seasonEndYear() + 4, w: Math.round(wageDemand(p, t) * 0.5) });
+  if (o.photo) { PHOTOS[photoKey(p)] = o.photo; savePhotos(); }
+  return p;
+}
+function admMakeTab() {
+  const M = UI.adm.mk || (UI.adm.mk = { n: '', s: '', pos: 'ST', ovr: 85, pot: 90, age: 24, nat: (S.teams[S.user.team] || {}).c || 'BRA', f: 'R', skin: 2, hair: 0, hs: 0, beard: 0, gig: 0, photo: '' });
+  const nats = Object.keys(S.nations || {}).sort((x, y) => S.nations[x].n.localeCompare(S.nations[y].n));
+  const look = { skin: PC_SKINS[M.skin], hair: PC_HAIRS[M.hair], hs: M.hs, beard: M.beard ? 2 : 0, brow: 1.4, jaw: 1 };
+  const prev = M.photo ? `<img class="portrait photo" src="${M.photo}" alt="">` : portraitSvg({ id: 0, n: M.n || 'x', t: S.user.team, nat: M.nat, age: M.age }, { look, tag: 'admk' });
+  const sw = (k, list, col) => `<div class="row wrap" style="gap:4px">${list.map((c, i) => `<button class="adm-sw ${M[k] === i ? 'on' : ''}" data-a="admMk" data-k="${k}" data-v="${i}" style="${col ? `background:${c}` : ''}">${col ? '' : c}</button>`).join('')}</div>`;
+  return `<div class="adm-mk"><div class="adm-prev"><span class="pav" style="width:120px;height:120px">${prev}</span>${M.gig ? '<div class="chip" style="margin-top:6px">🦒 habilidades do Gigarrafa</div>' : ''}
+      <label class="btn sm" style="margin-top:8px;cursor:pointer">📷 Foto<input type="file" accept="image/*" class="hide" data-a="admPhoto"></label>${M.photo ? '<button class="btn sm" data-a="admMk" data-k="photo" data-v="">Tirar foto</button>' : ''}</div>
+    <div class="col grow" style="gap:8px;min-width:240px">
+      <button class="btn gold" data-a="admGig">🦒 Preencher: Gigarrafa 99</button>
+      <div class="row wrap" style="gap:8px"><div class="field grow"><label>Nome</label><input id="admk-n" class="input" value="${esc(M.n)}" maxlength="28"></div><div class="field" style="width:130px"><label>Nome curto</label><input id="admk-s" class="input" value="${esc(M.s)}" maxlength="16"></div></div>
+      <div class="row wrap" style="gap:8px"><div class="field"><label>Posição</label><select id="admk-pos" class="input">${Object.keys(POS_PT).map((k) => `<option value="${k}" ${M.pos === k ? 'selected' : ''}>${POS_PT[k]}</option>`).join('')}</select></div>
+        <div class="field" style="width:80px"><label>Overall</label><input id="admk-ovr" class="input" type="number" min="30" max="99" value="${M.ovr}"></div><div class="field" style="width:80px"><label>Potencial</label><input id="admk-pot" class="input" type="number" min="30" max="99" value="${M.pot}"></div>
+        <div class="field" style="width:70px"><label>Idade</label><input id="admk-age" class="input" type="number" min="15" max="45" value="${M.age}"></div>
+        <div class="field"><label>Pé</label><select id="admk-f" class="input"><option value="R" ${M.f === 'R' ? 'selected' : ''}>Direito</option><option value="L" ${M.f === 'L' ? 'selected' : ''}>Esquerdo</option></select></div>
+        <div class="field"><label>País</label><select id="admk-nat" class="input">${nats.map((c) => `<option value="${c}" ${M.nat === c ? 'selected' : ''}>${esc(S.nations[c].n)}</option>`).join('')}</select></div></div>
+      <div class="muted up" style="font-size:11px">Pele</div>${sw('skin', PC_SKINS, 1)}<div class="muted up" style="font-size:11px">Cor do cabelo</div>${sw('hair', PC_HAIRS, 1)}
+      <div class="muted up" style="font-size:11px">Corte</div>${sw('hs', ['Curto', 'Topete', 'Raspado', 'Longo', 'Black', 'Social', 'Lateral'])}<div class="muted up" style="font-size:11px">Barba</div>${sw('beard', ['Sem', 'Com'])}
+      <label class="row" style="gap:6px;font-size:13px"><input type="checkbox" data-a="admMkGig" ${M.gig ? 'checked' : ''}> Habilidades especiais do Gigarrafa (chora quando a bola não chega, comemoração “Este é para a patela”)</label>
+      <button class="btn primary" data-a="admCreate">＋ Criar e colocar no elenco</button></div></div>`;
+}
+function admIconsTab() {
+  const q = strip(UI.adm.iq || '');
+  const list = ICONS.filter((ic) => !q || strip(ic.n).includes(q));
+  return `<input class="input" id="adm-iq" placeholder="Buscar lenda (ex.: Kaká, Roberto Carlos)" value="${esc(UI.adm.iq || '')}" style="width:100%;margin-bottom:8px">
+    <div class="adm-icons">${list.map((ic) => { const i = ICONS.indexOf(ic), o = iconOvr(ic); return `<div class="adm-ic"><div class="adm-ico">${o}</div><div class="grow"><b>${esc(ic.n)}</b><small>${wcFlag(ic.c, 14) || ic.c} ${POS_PT[LG2GAME[ic.p]] || ic.p}</small></div><button class="btn sm gold" data-a="admIcon" data-i="${i}">Contratar</button></div>`; }).join('') || '<div class="muted">Nenhuma lenda com esse nome.</div>'}</div>
+    <p class="muted" style="font-size:12px">Lendas no auge (27 anos), com overall e atributos estimados pelo jogo. Nomes reais só como texto; o rosto é desenhado pelo jogo (você pode pôr uma foto sua na ficha).</p>`;
+}
+act('admTab', (el) => { UI.adm.tab = el.dataset.v; refreshModal(); if (el.dataset.v === 'icons') setTimeout(() => { const i = $('#adm-iq'); if (i) i.addEventListener('input', () => { UI.adm.iq = i.value; const pos = i.selectionStart; refreshModal(); const j = $('#adm-iq'); if (j) { j.focus(); j.setSelectionRange(pos, pos); } }); }, 30); });
+function admReadForm() { const M = UI.adm.mk; if (!M) return; const v = (id) => { const e = $(id); return e ? e.value : null; };
+  if (v('#admk-n') != null) { M.n = v('#admk-n'); M.s = v('#admk-s'); M.pos = v('#admk-pos'); M.ovr = +v('#admk-ovr') || M.ovr; M.pot = +v('#admk-pot') || M.pot; M.age = +v('#admk-age') || M.age; M.f = v('#admk-f'); M.nat = v('#admk-nat'); } }
+act('admMk', (el) => { admReadForm(); const k = el.dataset.k; UI.adm.mk[k] = k === 'photo' ? el.dataset.v : +el.dataset.v; refreshModal(); });
+act('admMkGig', (el) => { admReadForm(); UI.adm.mk.gig = el.checked ? 1 : 0; refreshModal(); });
+act('admGig', () => { admReadForm(); Object.assign(UI.adm.mk, { n: 'Gigarrafa', s: 'Gigarrafa', pos: 'ST', ovr: 99, pot: 99, age: 27, nat: 'BRA', f: 'R', skin: 2, hair: 0, hs: 2, beard: 1, gig: 1 }); refreshModal(); });
+act('admPhoto', (el) => {
+  const f = el.files && el.files[0]; if (!f) return; admReadForm();
+  const r = new FileReader(); r.onload = () => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'), z = 256, k = Math.min(1, z / Math.max(img.width, img.height)); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); UI.adm.mk.photo = c.toDataURL('image/jpeg', 0.85); refreshModal(); }; img.src = r.result; }; r.readAsDataURL(f);
+});
+act('admCreate', async () => {
+  admReadForm(); const M = UI.adm.mk; if (!M.n.trim()) { toast('Dê um nome ao jogador.', true); return; }
+  const o = clamp(M.ovr, 30, 99), d = { GK: [0, 0, -10, 0, -30, 0], CB: [-8, -25, -10, -12, 3, 2], RB: [3, -15, -5, -5, -3, -6], LB: [3, -15, -5, -5, -3, -6], CDM: [-8, -12, -2, -6, 1, 1], CM: [-5, -5, 1, -2, -8, -5], CAM: [-2, -1, 1, 2, -25, -12], RM: [3, -5, -2, 1, -25, -10], LM: [3, -5, -2, 1, -25, -10], RW: [3, -3, -3, 2, -28, -10], LW: [3, -3, -3, 2, -28, -10], ST: [0, 2, -6, -2, -30, -3] }[M.pos] || [0, 0, 0, 0, 0, 0];
+  const p = adminMakePlayer({ n: M.n, s: M.s, pos: M.pos, ovr: o, pot: M.pot, age: M.age, nat: M.nat, f: M.f, a: d.map((x) => o + x + (M.gig ? 0 : rint(-2, 2))), look2: { skin: M.skin, hair: M.hair, hs: M.hs, beard: M.beard }, gig: M.gig, photo: M.photo });
+  if (!p) return; await saveGame(S.id); toast(`${p.n} (${o}) entrou no elenco${p.gig ? ' com as habilidades do Gigarrafa 🦒' : ''}.`); UI.adm.mk = null; refreshModal(); render();
+});
+act('admIcon', async (el) => {
+  const ic = ICONS[+el.dataset.i]; if (!ic) return;
+  const pos = LG2GAME[ic.p] || 'ST', o = iconOvr(ic), gk = pos === 'GK';
+  if (squadOf(S.user.team).some((q) => q.icon && q.n === ic.n)) { toast(`${ic.n} já está no elenco.`, true); return; }
+  const nat = S.nations && S.nations[ic.c] ? ic.c : ({ ENG: 'ENG', UKR: 'UKR', CZE: 'CZE', CMR: 'CMR', CIV: 'CIV', NOR: 'NOR', POL: 'POL', SWE: 'SWE', LBR: 'LBR', RUS: 'RUS' }[ic.c] || 'BRA');
+  const a = gk ? [o + 1, o, o - 12, o + 2, 55, o] : [ic.v[0], ic.v[1], ic.v[2], ic.v[3], ic.v[4], ic.v[5]];
+  const p = adminMakePlayer({ n: ic.n, s: ic.n.split(' ').slice(-1)[0], pos, ovr: o, pot: o, age: 27, nat, a, icon: 1 });
+  if (!p) return; await saveGame(S.id); toast(`⭐ ${ic.n} (${o}) contratado como ícone.`); render(); refreshModal();
 });
 act('admCode', (el) => { UI.adm.code = el.value; });
 act('admCheck', () => {

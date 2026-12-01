@@ -1451,6 +1451,49 @@ html[data-ui="arcade"] h1, html[data-ui="arcade"] h2, html[data-ui="arcade"] .he
 .lg-at { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; } .lg-at div { background: rgba(0,0,0,.12); border-radius: 8px; padding: 5px 2px; } .lg-at span { display: block; font-size: 10px; font-weight: 800; opacity: .75; } .lg-at b { font-size: 19px; font-family: var(--f-display); }
 .lg-verdict { text-align: center; background: linear-gradient(135deg, color-mix(in srgb, #e3b341 30%, transparent), transparent); } .lg-verdict .disp { font-size: 40px; font-weight: 900; }
 .lg-hl { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 14px; }
+
+/* V94 coach philosophies */
+.phil-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; margin-top: 10px; }
+.phil { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.1)); background: rgba(255,255,255,.04); color: inherit; font: inherit; cursor: pointer; }
+.phil:hover { border-color: var(--accent); } .phil.on { border-color: var(--accent-hi); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.phil-ic { font-size: 22px; line-height: 1; } .phil b { display: block; } .phil small { display: block; color: var(--text-dim, #9aa); font-size: 11.5px; } .phil em { display: block; font-style: normal; font-size: 12px; margin-top: 3px; opacity: .85; }
+
+/* V94 competition-themed scoreboard + aggregate */
+.g2d .sb-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+.g2d .sb-comp { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; border-radius: 8px 8px 0 0; background: linear-gradient(90deg, var(--ct-a, #333), var(--ct-b, #111)); color: var(--ct-acc, #fff); font-family: var(--f-display); font-weight: 800; font-size: 11.5px; letter-spacing: .1em; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+.g2d .sb-tr { display: inline-flex; height: 18px; align-items: center; } .g2d .sb-tr svg { height: 20px; width: auto; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+.g2d .sb-agg { margin-left: 4px; padding: 1px 7px; border-radius: 6px; background: rgba(0,0,0,.4); color: #fff; letter-spacing: .04em; font-size: 11px; }
+.g2d .sb-agg:empty { display: none; }
+.g2d .sb.themed { border-top-left-radius: 0; } .g2d .sb.themed .sb-score { background: linear-gradient(180deg, var(--ct-b, #0d1418), #05080a); } .g2d .sb.themed .sb-clock { background: var(--ct-acc, #f2c230); color: var(--ct-b, #10161a); }
+
+/* V94 full lineup at half-time / substitutions */
+.g2d .card .lu-break { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; text-align: left; }
+@media (max-width: 640px) { .g2d .card .lu-break { grid-template-columns: 1fr; } }
+.lu-pitch { position: relative; aspect-ratio: 0.8; border-radius: 14px; border: 2px solid rgba(255,255,255,.25); background: repeating-linear-gradient(0deg, #1d6b32 0 10%, #1a6230 10% 20%); box-shadow: inset 0 0 60px rgba(0,0,0,.45); min-height: 300px; }
+.lu-pitch::before { content: ''; position: absolute; left: 4%; right: 4%; top: 50%; border-top: 2px solid rgba(255,255,255,.35); }
+.lu-dot { position: absolute; transform: translate(-50%, -50%); width: 23%; padding: 4px 3px 5px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.55); background: rgba(5,10,14,.72); color: #fff; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.lu-dot b { font-size: 11.5px; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lu-pos { font-size: 9.5px; font-weight: 800; opacity: .75; letter-spacing: .06em; } .lu-ovr { font-size: 11px; font-weight: 800; color: #f2c94c; }
+.lu-dot.sel { background: linear-gradient(160deg, #f2c94c, #a77b0c); color: #1b1305; border-color: #fff; } .lu-dot.sel .lu-ovr { color: #1b1305; } .lu-dot.tgt { border-color: #25d07a; }
+.lu-fit { width: 80%; height: 3px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; } .lu-fit em { display: block; height: 100%; background: #25d07a; }
+.lu-bench { display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow-y: auto; } .lu-bench .bp.tgt { border-color: #25d07a; }
+
+/* V94 admin creator / icons */
+.adm-mk { display: flex; gap: 16px; flex-wrap: wrap; } .adm-prev { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.adm-sw { min-width: 28px; height: 28px; border-radius: 8px; border: 2px solid transparent; background: rgba(255,255,255,.08); color: inherit; font: inherit; font-size: 12px; padding: 0 8px; cursor: pointer; } .adm-sw.on { border-color: var(--accent-hi); }
+.adm-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; max-height: 52vh; overflow-y: auto; }
+.adm-ic { display: flex; gap: 8px; align-items: center; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--line, rgba(255,255,255,.08)); } .adm-ic small { display: flex; gap: 4px; align-items: center; color: var(--text-dim, #9aa); font-size: 11.5px; }
+.adm-ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-family: var(--f-display); font-weight: 900; font-size: 18px; color: #1b1305; background: linear-gradient(135deg, #fff7c9, #ffd23f 40%, #e08a00); flex: none; }
+
+.tok { text-align: center; } .tok-coin { font-size: 64px; animation: drSpin 2s ease-in-out infinite; } .tok-t { font-size: 22px; font-weight: 900; margin: 6px 0; background: linear-gradient(90deg, #ffd23f, #fff3b0, #e08a00); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tok-code { font-family: var(--f-display); font-size: 40px; font-weight: 900; letter-spacing: .2em; padding: 10px; border-radius: 12px; background: rgba(0,0,0,.35); border: 1px dashed #e3b341; }
+
+/* V94 Modo Copeiro */
+.cp-act { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.cp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.cp-card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px; border-radius: 16px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02)); color: inherit; font: inherit; cursor: pointer; transition: transform .15s; }
+.cp-card:hover { transform: translateY(-3px); border-color: var(--accent-hi); } .cp-card b { font-size: 17px; } .cp-card span { font-size: 13px; color: var(--text-dim, #9aa); }
+.cp-card.risk { border-color: color-mix(in srgb, #eb5757 55%, transparent); background: linear-gradient(160deg, rgba(235,87,87,.18), rgba(255,255,255,.02)); }
+.cp-offer { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line, rgba(255,255,255,.08)); } .cp-offer small { display: block; color: var(--text-dim, #9aa); font-size: 12px; }
 </style>
 <div id="app" class="app"><div class="boot"><div class="boot-logo">ULTRA<span>MANAGER</span></div><div class="boot-sub">Carregando…</div></div></div>
 <div id="modals"></div>
