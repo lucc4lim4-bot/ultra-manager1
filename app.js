@@ -7601,7 +7601,7 @@ function render() {
   queueNewsPhotos();
   if (!render._pad && typeof window !== 'undefined') {
     render._pad = true;
-    addEventListener('gamepadconnected', (e) => { const n = /dualsense|054c|playstation|wireless controller/i.test(e.gamepad.id) ? 'controle de PlayStation' : /xbox|xinput|045e/i.test(e.gamepad.id) ? 'controle de Xbox' : 'controle'; toast(`🎮 ${n} conectado. Nos menus: direcional move, ✕/A confirma, ○/B volta, L1/R1 trocam de seção.`); });
+    addEventListener('gamepadconnected', (e) => { const gid = (e.gamepad && e.gamepad.id) || ''; const n = /dualsense|054c|playstation|wireless controller/i.test(gid) ? 'controle de PlayStation' : /xbox|xinput|045e/i.test(gid) ? 'controle de Xbox' : 'controle'; toast(`🎮 ${n} conectado. Nos menus: direcional move, ✕/A confirma, ○/B volta, L1/R1 trocam de seção.`); });
     addEventListener('gamepaddisconnected', () => toast('🎮 Controle desconectado.'));
   }
   const app = $('#app');
@@ -7628,6 +7628,8 @@ function render() {
 const AFTER = [];
 function afterRender() {
   try { fitNav(); } catch (e) {}
+  try { spotRefresh(); } catch (e) {}
+  try { const tid = S && S.user ? S.user.team : 0; if (UIPREF.theme === 'club' && UI._clubTh !== tid) { UI._clubTh = tid; applyUIPref(); } } catch (e) {}
   while (AFTER.length) { try { AFTER.shift()(); } catch (e) { console.error(e); } }
 }
 function later(fn) { AFTER.push(fn); }
@@ -8202,6 +8204,14 @@ const UI_THEMES = [
   ['cards', 'Cartas', 'Estilo FIFA Mobile: azul-violeta, dourado e botões em relevo', ['#141a4a', '#ffcf3f', '#7b5cff']],
   ['pitch', 'Gramado', 'Verde de campo, faixas do gramado e detalhes em amarelo', ['#0c2a14', '#ffe14d', '#3fbf5f']],
   ['retro', 'Retrô', 'Tela de computador antigo, letras verdes e cantos retos', ['#050a05', '#7dff6a', '#d6ffcc']],
+  ['club', 'Meu clube', 'A interface nas cores do clube que você treina (muda quando você troca de clube)', ['#1a0b0b', '#e0262e', '#ffffff']],
+  ['sunset', 'Pôr do sol', 'Roxo escuro com laranja e rosa, cantos bem redondos', ['#1a0b24', '#ff8a3d', '#ff4f9a']],
+  ['ocean', 'Oceano', 'Azul profundo com água-marinha e vidro', ['#03162a', '#2ee6d6', '#5aa8ff']],
+  ['gold', 'Black & Gold', 'Preto fosco com dourado, cantos retos, ar de premiação', ['#0b0b0c', '#d4af37', '#f5e6b8']],
+  ['carnaval', 'Brasil', 'Verde, amarelo e azul vibrantes, clima de Copa', ['#04220f', '#ffd400', '#1f6bff']],
+  ['ruby', 'Rubi', 'Vinho escuro com vermelho e branco', ['#1c0509', '#ff3b52', '#ffe3e6']],
+  ['ice', 'Gelo', 'Ardósia fria com azul-gelo e prata', ['#0d1620', '#9fd8ff', '#e8f4ff']],
+  ['arcade', 'Arcade', 'Fliperama: roxo, amarelo e botões com sombra dura', ['#14062b', '#ffe600', '#00ff9d']],
 ];
 const UIPREF = (() => { try { return JSON.parse(localStorage.getItem('um-ui') || '{}') || {}; } catch (e) { return {}; } })();
 function saveUIPref() { try { localStorage.setItem('um-ui', JSON.stringify(UIPREF)); } catch (e) { /* storage unavailable */ } }
@@ -8218,7 +8228,20 @@ function applyUIPref() {
   h.dataset.uifont = UIPREF.font || 'modern';
   const mc = document.querySelector('meta[name="theme-color"]') || (() => { const m = document.createElement('meta'); m.name = 'theme-color'; document.head.appendChild(m); return m; })();
   mc.content = (UI_THEMES.find(([k]) => k === th) || UI_THEMES[0])[3][0];
+  // "Meu clube": the club's colours become the interface
+  const st = h.style;
+  if (th === 'club') {
+    let c1 = '#c8102e', c2 = '#ffffff';
+    try { const t = S && S.user && S.teams[S.user.team]; if (t) { const k = typeof KIT_REAL !== 'undefined' && KIT_REAL.get(t); c1 = (k && k.home && k.home.shirt) || t.c1 || c1; c2 = (k && k.home && k.home.trim) || t.c2 || c2; if (lum(c1) > 0.8) { const x = c1; c1 = c2; c2 = x; } if (lum(c1) > 0.8 || cdistHex(c1, '#ffffff') < 60) c1 = '#2b3a55'; } } catch (e) { /* no career yet */ }
+    const acc = lum(c1) < 0.18 ? shadeHex(c1, 0.45) : c1;
+    st.setProperty('--club1', c1); st.setProperty('--club2', c2);
+    st.setProperty('--bg0', shadeHex(c1, -0.9)); st.setProperty('--bg1', shadeHex(c1, -0.8)); st.setProperty('--bg2', shadeHex(c1, -0.7)); st.setProperty('--bg3', shadeHex(c1, -0.6));
+    st.setProperty('--panel-solid', shadeHex(c1, -0.82)); st.setProperty('--accent', acc); st.setProperty('--accent-hi', shadeHex(acc, 0.25));
+    const [r, g, b] = hexToRgb(acc); st.setProperty('--accent-glow', `rgba(${r},${g},${b},0.5)`); st.setProperty('--panel', `rgba(${hexToRgb(shadeHex(c1, -0.82)).join(',')},0.78)`);
+    mc.content = shadeHex(c1, -0.85);
+  } else ['--club1', '--club2', '--bg0', '--bg1', '--bg2', '--bg3', '--panel-solid', '--accent', '--accent-hi', '--accent-glow', '--panel'].forEach((k) => st.removeProperty(k));
 }
+function cdistHex(a, b) { const x = hexToRgb(a), y = hexToRgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
 applyUIPref();
 
 // ---------- settings: one window, five sections
@@ -8262,7 +8285,7 @@ function viewUISettings() {
       ${setRow('Posição dos botões', 'Arraste os botões durante a partida: Pausa → Mover botões da tela', '<span class="muted" style="font-size:13px">na partida</span>')}
       <div class="set-h">Som e replays</div>
       ${setRow('Sons da partida', 'Torcida, apito e chutes', setSwitch('g', 'sound', G.sound !== false))}
-      ${setRow('Música nos menus', 'Trilhas próprias do jogo, criadas na hora (sem direitos autorais). Para quando a partida começa.', setSeg('u', 'music', 's', MUSIC_STYLES, UIPREF.music || 'off'))}
+      ${setRow('Música nos menus', 'Trilhas próprias do jogo, criadas na hora (sem direitos autorais). Para quando a partida começa.', setSeg('u', 'music', 's', MUSIC_STYLES, musPref()))}
       ${setRow('Volume da música', '', setSeg('u', 'musicVol', 'n', [['0.25', 'Baixo'], ['0.5', 'Médio'], ['0.85', 'Alto']], UIPREF.musicVol != null ? UIPREF.musicVol : 0.5))}
       ${setRow('Torcida cantando', 'Nos jogos em casa, a organizada do clube canta com bateria', setSwitch('g', 'chants', G.chants !== false))}
       ${setRow('Replays dos gols', 'Mostra o replay depois de cada gol', setSwitch('g', 'replay', G.replay !== false))}`;
@@ -8310,7 +8333,7 @@ act('setTab', (el) => { UI.setTab = el.dataset.t; refreshModal(); });
 // ---------- menu music: original tracks generated live in the browser (no recordings, nothing copyrighted), several styles or off
 const MUSIC_STYLES = [['off', 'Sem música'], ['lofi', 'Lo-fi'], ['bossa', 'Bossa / samba'], ['synth', 'Eletrônica'], ['epic', 'Épica']];
 const MUS = { ctx: null, out: null, style: null, timer: 0, step: 0, next: 0, bar: 0, seed: 1, noise: null, playing: false };
-function musPref() { return UIPREF.music || 'off'; }
+function musPref() { return UIPREF.music || 'lofi'; } // on by default: the user turns it off in Settings or with the 🎵 button
 function musVol() { return UIPREF.musicVol != null ? UIPREF.musicVol : 0.5; }
 function musShouldPlay() {
   if (musPref() === 'off' || document.hidden) return false;
@@ -8396,7 +8419,7 @@ function musTick() {
   const want = musShouldPlay() && MUS.ctx;
   if (!MUS.ctx) return;
   const c = MUS.ctx, style = musPref();
-  MUS.out.gain.setTargetAtTime(want ? musVol() * 0.6 : 0, c.currentTime, 0.4);
+  MUS.out.gain.setTargetAtTime(want ? musVol() * 1.3 : 0, c.currentTime, 0.4);
   if (want && MUS_SONGS[style]) {
     if (MUS.style !== style) { MUS.style = style; MUS.step = 0; MUS.next = c.currentTime + 0.1; MUS.seed = 7 + style.length; }
     const S2 = MUS_SONGS[style], six = 60 / S2.bpm / 4;
@@ -8419,6 +8442,13 @@ if (typeof window !== 'undefined') {
   addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('gamepadconnected', kick);
   document.addEventListener('visibilitychange', () => { if (MUS.ctx && !MUS.timer) musTick(); });
 }
+// the 🎵 button: next style, and after the last one, silence
+act('musicCycle', () => {
+  const ks = MUSIC_STYLES.map((x) => x[0]), cur = musPref(), nx = ks[(ks.indexOf(cur) + 1) % ks.length];
+  UIPREF.music = nx; saveUIPref(); musStart();
+  toast(nx === 'off' ? 'Música desligada' : `🎵 ${(MUSIC_STYLES.find((x) => x[0] === nx) || [0, ''])[1]}`);
+  document.querySelectorAll('.mus-btn').forEach((b) => { b.textContent = nx === 'off' ? '🔇' : '🎵'; b.classList.toggle('off', nx === 'off'); });
+});
 act('uiSet', (el) => {
   const st = el.dataset.s === 'g' ? G2PREF : UIPREF, k = el.dataset.k, ty = el.dataset.ty, v = el.dataset.v;
   st[k] = ty === 'b' ? v === '1' : ty === 'n' ? +v : v;
@@ -8536,7 +8566,7 @@ function viewStart() {
   const has = SAVES.length > 0;
   if (uiOn('fx')) setTimeout(() => StartFX.mount(), 0);
   return `<div class="start"><canvas class="start-fx" aria-hidden="true"></canvas><div class="start-aura" aria-hidden="true"></div>
-    <div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">ULTRA MANAGER</span></div>
+    <div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">ULTRA MANAGER</span><span class="grow"></span><button class="icon-btn mus-btn ${musPref() === 'off' ? 'off' : ''}" data-a="musicCycle" aria-label="Música" title="Música (clique para trocar o estilo)">${musPref() === 'off' ? '🔇' : '🎵'}</button></div>
       <div class="row"></div></div>
     <div class="start-main">
       <div>
@@ -8553,7 +8583,7 @@ function viewStart() {
         <button class="menu-btn" data-a="openPenCup"><span class="ic">🥅</span><span>Copa de Pênaltis<small>Mata-mata de disputas: você bate e defende, alternando, contra o computador</small></span></button>
         <button class="menu-btn" data-a="openCrests"><span class="ic">🛡</span><span>Escudos dos times<small>Troque por imagens suas, uma a uma ou em lote</small></span></button>
         <label class="menu-btn" style="cursor:pointer"><span class="ic">⤓</span><span>Importar save<small>Arquivo .json exportado antes</small></span><input type="file" accept=".umsave,.json,.gz,application/json" data-a="importSave" class="hide"></label>
-        <button class="menu-btn" data-a="openUISettings"><span class="ic">⚙</span><span>Configurações<small>Interface (6 estilos), tamanho e animações</small></span></button>
+        <button class="menu-btn" data-a="openUISettings"><span class="ic">⚙</span><span>Configurações<small>Interface (14 estilos), tamanho e animações</small></span></button>
         <button class="menu-btn" data-a="howTo"><span class="ic">?</span><span>Como jogar<small>Controles da partida e dicas</small></span></button>
       </div>
     </div>
@@ -9130,6 +9160,7 @@ function viewCareer() {
       <div class="club-chip" ${S.coach.unemployed ? '' : `data-a="openTeam" data-id="${t.id}" role="button" tabindex="0" title="Ver o clube" style="cursor:pointer"`}>${S.coach.unemployed ? `<span class="chip">Sem clube</span>` : `${crest(t, 34)}<div><div class="nm">${esc(t.n)}</div><div class="conf-bar ${cls}" title="Confiança da diretoria: ${conf}%">${Array.from({ length: segs }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div></div>`}</div>
       ${S.dual && !S.coach.unemployed ? `<button class="btn sm dual-sw" data-a="dualSw" title="Alternar entre o clube e a seleção">${crest(S.teams[S.user.team === S.dual.club ? S.dual.nat : S.dual.club], 20)} ${S.user.team === S.dual.club ? 'Ir para a seleção' : 'Ir para o clube'}</button>` : ''}
       <div class="tb-acts"><button class="icon-btn" data-a="openSearch" aria-label="Busca rápida" title="Busca rápida ( / )">🔍</button>
+      <button class="icon-btn mus-btn ${musPref() === 'off' ? 'off' : ''}" data-a="musicCycle" aria-label="Música" title="Música: ${esc((MUSIC_STYLES.find((x) => x[0] === musPref()) || ['', ''])[1])} (clique para trocar)">${musPref() === 'off' ? '🔇' : '🎵'}</button>
       <button class="icon-btn" data-a="openUISettings" aria-label="Configurações" title="Configurações ( , )">⚙</button>
       <button class="icon-btn" data-a="openMenu" aria-label="Menu">☰</button></div>
     </div></header>
@@ -9453,6 +9484,7 @@ act('advance', async (el) => {
   render();
   const max = mode === 'day' ? 1 : mode === 'week' ? 7 : 120;
   const offersBefore = S.tr.offers.filter((o) => o.status === 'open').length;
+  const keyBefore = decisionsCount(), unread0 = unreadCount(), d0 = S.date;
   const jobsBefore = S.inbox.filter((m) => m.type === 'job').length;
   try {
     for (let i = 0; i < max; i++) {
@@ -9461,7 +9493,7 @@ act('advance', async (el) => {
       if (r.blocked) break;
       if (userMatchToday()) break;
       if (mode === 'match') {
-        if (S.tr.offers.filter((o) => o.status === 'open').length > offersBefore) break;
+        if (decisionsCount() > keyBefore && S.coach.unemployed === false && S.tr.offers.some((o) => o.status === 'open' && o.d === S.date && !o.loan && o.fee >= 0.5 * playerValue(S.players[o.pid] || { o: 60, age: 25 }) && (S.players[o.pid] || {}).o >= teamRating(S.user.team))) { toast('Chegou uma proposta por um titular: veja em Notificações.'); break; }
         if (S.inbox.filter((m) => m.type === 'job').length > jobsBefore) break;
         if (S.coach.unemployed && i >= 6) break;
       }
@@ -9469,6 +9501,8 @@ act('advance', async (el) => {
     }
   } catch (e) { console.error(e); toast('Erro ao avançar: ' + e.message, true); }
   UI.busy = false;
+  const newOffers = S.tr.offers.filter((o) => o.status === 'open').length - offersBefore, newMsgs = unreadCount() - unread0;
+  if (S.date - d0 > 1 && (newOffers > 0 || newMsgs > 2)) toast(`${newOffers > 0 ? `${newOffers} ${newOffers === 1 ? 'proposta nova' : 'propostas novas'}` : ''}${newOffers > 0 && newMsgs > 0 ? ' e ' : ''}${newMsgs > 0 ? `${newMsgs} ${newMsgs === 1 ? 'mensagem' : 'mensagens'}` : ''} na caixa de entrada.`);
   if (S.date - lastAutosave >= 7) { lastAutosave = S.date; saveGame(S.id).then(async () => { SAVES = await listSaves(); }); }
   render();
 });
@@ -9754,7 +9788,7 @@ function portraitSvg(p, o = {}) {
 const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu');
 // look of the players in the lineup: 'fig' = the little player with the rating beside and the name below, 'card' = FIFA-style card, 'list' = rows
 if (/debug=1/.test(location.search)) window.__umcStep = (dt) => Game2D._step(dt); window.__umcShoot = (...x) => Game2D._shoot(...x); window.__umcUserPass = (...x) => Game2D._userPass(...x);
-if (/debug=1/.test(location.search)) { window.__umcAward = () => showAwardShow(); window.__umcCel = () => showCelebration(); }
+if (/debug=1/.test(location.search)) { window.__umcMus = () => MUS; window.__umcAward = () => showAwardShow(); window.__umcCel = () => showCelebration(); }
 if (/debug=1/.test(location.search)) window.__umcSim = (days) => simToDate(S.date + days, { user: true });
 if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
 const luStyle = () => (UIPREF.luStyle === 'card' || UIPREF.luStyle === 'list' ? UIPREF.luStyle : UIPREF.luList === true ? 'list' : 'fig');
@@ -9990,13 +10024,57 @@ function viewSquadHub() {
   const capId = teamCaptain(t.id);
   const rows = players.map((p) => {
     const [a, g, as] = statsOf(p);
-    return `<tr class="click" data-a="openPlayer" data-id="${p.id}"><td class="tnum">${p.num || ''}</td><td>${esc(p.n)}${p.id === capId ? ' <span class="capb" title="Capitão">C</span>' : ''}${statusFlags(p)}</td><td>${posBadge(p.p)}</td><td class="n">${p.age}</td><td class="c nw">${ovrBadge(p.o)}${formTag(p, true)}</td><td class="n nw">${p.pot}${potTrend(p)}</td><td>${fitBar(p)}</td>
+    return `<tr class="click ${UI.hubSel === p.id ? 'sel' : ''}" data-a="hubPick" data-id="${p.id}"><td class="tnum">${p.num || ''}</td><td>${esc(p.n)}${p.id === capId ? ' <span class="capb" title="Capitão">C</span>' : ''}${statusFlags(p)}</td><td>${posBadge(p.p)}</td><td class="n">${p.age}</td><td class="c nw">${ovrBadge(p.o)}${formTag(p, true)}</td><td class="n nw">${p.pot}${potTrend(p)}</td><td>${fitBar(p)}</td>
       ${t.isNat ? `<td>${p.t ? esc(teamName(p.t)) : 'Clube local'}</td>` : `<td class="n">${money(playerValue(p))}</td><td class="n">${money(p.w || 0)}</td><td class="n">${p.loan ? 'Emp.' : p.ct || '—'}</td>`}
       <td class="n">${a}</td><td class="n">${g}</td><td class="n">${as}</td></tr>`;
   }).join('');
   const wb = t.isNat ? '' : `<div class="row wrap" style="gap:16px"><span class="chip">Elenco: ${players.length}/36</span><span class="chip">Folha: ${money(wageBill(t.id))}/sem de ${money(t.wb)}</span><span class="chip">Orçamento: ${money(t.budget)}</span></div>`;
   return `<div class="row wrap" style="margin-bottom:10px">${wb}<span class="grow"></span><div class="seg">${[['pos', 'Posição'], ['ovr', 'Overall'], ['age', 'Idade'], ['val', 'Valor']].map(([k, l]) => `<button class="${sort === k ? 'on' : ''}" data-a="hubSort" data-k="${k}">${l}</button>`).join('')}</div></div>
-    <div class="tbl-wrap"><table class="tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div>${viewLoanedOut()}`;
+    <div class="sq-split"><div class="sq-list"><div class="tbl-wrap"><table class="tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div>${viewLoanedOut()}</div>
+    ${playerSpot(players.find((p) => p.id === UI.hubSel) || players.slice().sort(by((p) => p.o, -1))[0], players)}</div>`;
+}
+// FIFA-style spotlight on the right: the player standing (the game's own model), overall, name and his numbers
+function playerSpot(p, list) {
+  if (!p) return '';
+  const t = S.teams[p.t], nat = S.nations && S.nations[p.nat], gk = p.p === 'GK';
+  const lbl = gk ? ['Mergulho', 'Manejo', 'Chute', 'Reflexos', 'Velocidade', 'Posicion.'] : ['Ritmo', 'Finalização', 'Passe', 'Drible', 'Defesa', 'Físico'];
+  const col = (v) => (v >= 85 ? '#25d07a' : v >= 75 ? '#9be15d' : v >= 65 ? '#f2c94c' : v >= 55 ? '#f2994a' : '#eb5757');
+  let ap = 0, g = 0, as = 0, rt = 0; for (const k in (p.st || {})) { const r = p.st[k]; if (S.comps[k] && S.comps[k].kind === 'youth') continue; ap += r[0]; g += r[1]; as += r[2]; rt += r[6] || 0; }
+  const fit = Math.round(fitnessNow(p)), mor = Math.round(p.mor || 70), i = list.findIndex((x) => x.id === p.id);
+  const prev = list[(i - 1 + list.length) % list.length], next = list[(i + 1) % list.length];
+  const ps = typeof psOf === 'function' ? psOf(p) : { plus: [], base: [] };
+  const lum = (h) => { const n = parseInt(String(h || '#333').replace('#', '').padEnd(6, '0').slice(0, 6), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255; };
+  let c1 = (t && t.c1) || '#335', c2 = (t && t.c2) || '#fff'; if (lum(c1) > 0.6 && lum(c2) < lum(c1)) [c1, c2] = [c2, c1];
+  if (lum(c1) > 0.6) c1 = '#2a3140';
+  return `<aside class="pl-spot ${cardTier(p.o)}" style="--sp1:${c1};--sp2:${c2}">
+    <div class="ps-top"><div class="ps-ovr"><b>${p.o}</b><span>${POS_PT[p.p] || p.p}</span></div>
+      <div class="ps-id"><div class="ps-nm">${esc(p.n)}</div><div class="ps-meta">${nat ? `${natFlag(p.nat, 18)} ${esc(nat.n)}` : ''}${t && !t.isNat ? ` · ${crest(t, 16)} ${esc(t.n)}` : ''}</div>
+        <div class="ps-meta muted">${p.age} anos · ${p.h || 180} cm · pé ${p.f === 'L' ? 'esquerdo' : 'direito'}${p.num ? ` · camisa ${p.num}` : ''}</div></div>
+      <div class="ps-pot" title="Potencial"><span>POT</span><b>${p.pot || p.o}</b></div></div>
+    <div class="ps-stage"><canvas id="pl-spot-cv" data-pid="${p.id}" data-bg="${c1}" width="420" height="330"></canvas>
+      <button class="ps-nav l" data-a="hubPick" data-id="${prev.id}" aria-label="Anterior">‹</button><button class="ps-nav r" data-a="hubPick" data-id="${next.id}" aria-label="Próximo">›</button></div>
+    <div class="ps-attrs">${(p.a || []).map((v, k) => `<div class="ps-a"><span>${lbl[k]}</span><b style="color:${col(v)}">${v}</b><i><em style="width:${v}%;background:${col(v)}"></em></i></div>`).join('')}</div>
+    ${(ps.plus.length || ps.base.length) ? `<div class="ps-ps">${psStrip(p, 26)}</div>` : ''}
+    <div class="ps-grid">
+      <div><span>Jogos</span><b>${ap}</b></div><div><span>Gols</span><b>${g}</b></div><div><span>Assist.</span><b>${as}</b></div><div><span>Nota</span><b>${ap ? (rt / ap).toFixed(1) : '—'}</b></div>
+      <div><span>Condição</span><b style="color:${col(fit)}">${fit}%</b></div><div><span>Moral</span><b style="color:${col(mor)}">${mor}</b></div><div><span>Valor</span><b>${money(playerValue(p))}</b></div><div><span>Contrato</span><b>${p.loan ? 'Emp.' : p.ct || '—'}</b></div>
+    </div>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn primary grow" data-a="openPlayer" data-id="${p.id}">Perfil completo</button>${p.tl ? '<span class="chip">À VENDA</span>' : ''}${p.wantOut ? '<span class="chip" style="color:var(--loss)">quer sair</span>' : ''}</div>
+  </aside>`;
+}
+act('hubPick', (el) => {
+  const id = +el.dataset.id;
+  if (innerWidth < 980) { openPlayerModal(id); return; } // small screens: the full profile, as before
+  UI.hubSel = id; render();
+});
+let _spotStop = null;
+function spotRefresh() {
+  const cv = document.getElementById('pl-spot-cv');
+  if (!cv) { if (_spotStop) { _spotStop(); _spotStop = null; } return; }
+  if (cv.dataset.live) return;
+  cv.dataset.live = '1';
+  if (_spotStop) _spotStop();
+  try { _spotStop = Game2D.portrait(cv, +cv.dataset.pid) || null; } catch (e) { console.error(e); }
 }
 // players the user's club lent out: listed apart (they cannot play for you), with how the loan is going
 function loanedOutOf(uid) { return Object.values(S.players).filter((p) => p.loan && p.loan.from === uid && p.t && p.t !== uid); }
@@ -19010,6 +19088,61 @@ const Game2D = (() => {
     });
   }
 
+  // ---------------------------------------------------------------- standing portrait (squad screen, FIFA style)
+  const PORTRAIT = { tid: 0, G: null, TEX: null, T: { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 } };
+  function portrait(canvas, pid) {
+    const pl = S.players[pid]; if (!canvas || !pl) return null;
+    const tid = pl.t && S.teams[pl.t] && !S.teams[pl.t].isNat ? pl.t : S.user.team, team = S.teams[tid]; if (!team) return null;
+    const outer = { G, cv, ctx, TEX, D3, T };
+    const put = (o) => { G = o.G; cv = o.cv; ctx = o.ctx; TEX = o.TEX; D3 = o.D3; T = o.T; };
+    if (PORTRAIT.tid !== tid || !PORTRAIT.G || PORTRAIT.d !== S.date) {
+      PORTRAIT.d = S.date;
+      const opp = Object.values(S.teams).find((x) => x.id !== tid && !x.isNat && x.c === team.c) || Object.values(S.teams).find((x) => x.id !== tid && !x.isNat);
+      const u0 = S.user && S.user.team, d0 = S.date;
+      try {
+        if (S.user) S.user.team = tid;
+        const m = { id: 'prt', h: tid, a: opp.id, c: 0, d: S.date, r: 0, fr: true };
+        create(m, startMatchState(m, { user: tid }), { minutes: 6 });
+        G.state = 'play'; G.time = 10; G.landscape = false; G.ctrl = null; G.ball.owner = null; G.pk = null; G.ball.x = -50; G.ball.y = -50;
+        PORTRAIT.tid = tid; PORTRAIT.G = G; PORTRAIT.TEX = TEX;
+      } catch (e) { console.error('portrait', e); PORTRAIT.G = null; }
+      if (S.user) S.user.team = u0; S.date = d0; put(outer);
+      if (!PORTRAIT.G) return null;
+    }
+    const PG = PORTRAIT.G;
+    let sp = PG.players.find((q) => q.pid === pid && q.team === 0);
+    if (!sp) { sp = PG.players.find((q) => q.team === 0 && (pl.p === 'GK') === !!q.gk) || PG.players[0]; applyPlayer(sp, pl); sp.pid = pid; if (!sp.boots) sp.boots = '#16181a'; }
+    const c2d = canvas.getContext('2d'), W = canvas.width, H = canvas.height, t0 = performance.now();
+    const c1 = canvas.dataset.bg || team.c1 || '#335', s = H / 3.0;
+    let alive = true, last = t0;
+    const frame = (now) => {
+      if (!alive || !canvas.isConnected) return;
+      const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const o = { G, cv, ctx, TEX, D3, T }; put({ G: PG, cv: canvas, ctx: c2d, TEX: PORTRAIT.TEX, D3: false, T: PORTRAIT.T });
+      try {
+        c2d.setTransform(1, 0, 0, 1, 0, 0); c2d.globalAlpha = 1;
+        const bg = c2d.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, shade(c1, -0.15)); bg.addColorStop(1, shade(c1, -0.8)); c2d.fillStyle = bg; c2d.fillRect(0, 0, W, H);
+        // light rays and a floor glow, like a card reveal
+        for (let k = 0; k < 5; k++) { const a = -0.5 + k * 0.25 + Math.sin(t * 0.4 + k) * 0.05; c2d.save(); c2d.translate(W / 2, -H * 0.1); c2d.rotate(a); const g = c2d.createLinearGradient(0, 0, 0, H * 1.2); g.addColorStop(0, 'rgba(255,255,255,0.13)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = g; c2d.fillRect(-W * 0.05, 0, W * 0.1, H * 1.2); c2d.restore(); }
+        const fl = c2d.createRadialGradient(W / 2, H * 0.9, 4, W / 2, H * 0.9, W * 0.45); fl.addColorStop(0, 'rgba(255,255,255,0.3)'); fl.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = fl; c2d.beginPath(); c2d.ellipse(W / 2, H * 0.9, W * 0.45, H * 0.06, 0, 0, Math.PI * 2); c2d.fill();
+        // idle: breathing, looks around now and then, keeps the ball at his feet
+        PG.time += dt; PG.state = 'play'; PG.celebr = null;
+        const look = Math.sin(t * 0.5), turn = Math.abs(look) > 0.7 ? Math.sign(look) * 0.45 : 0;
+        Object.assign(sp, { vx: 0, vy: 0, dx: turn, dy: 1, kickT: 0, slide: 0, fall: 0, diveT: 0, dv: null, jmp: 0, sk: null });
+        const by = H * 0.9 + Math.sin(t * 2.2) * 0.6;
+        drawPlayer(sp, W / 2, by, s);
+        const bx = W / 2 + s * 0.55, bY = H * 0.9 - s * 0.12; // the ball beside his boot
+        c2d.fillStyle = 'rgba(0,0,0,0.3)'; c2d.beginPath(); c2d.ellipse(bx, bY + s * 0.12, s * 0.17, s * 0.05, 0, 0, Math.PI * 2); c2d.fill();
+        c2d.fillStyle = '#fafafa'; c2d.beginPath(); c2d.arc(bx, bY, s * 0.15, 0, Math.PI * 2); c2d.fill(); c2d.strokeStyle = 'rgba(0,0,0,.35)'; c2d.lineWidth = 1; c2d.stroke();
+        c2d.fillStyle = '#222'; c2d.beginPath(); for (let i = 0; i < 5; i++) { const an = -Math.PI / 2 + i * Math.PI * 2 / 5; c2d[i ? 'lineTo' : 'moveTo'](bx + Math.cos(an) * s * 0.065, bY + Math.sin(an) * s * 0.065); } c2d.closePath(); c2d.fill();
+      } catch (e) { console.error('portrait frame', e); alive = false; }
+      put(o);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    return () => { alive = false; };
+  }
+
   // ---------------------------------------------------------------- award / trophy ceremony (the game's own 2D models)
   // spec: { team, pid, kind: 'player' | 'team', award: 'bo' | 'prata' | 'gm' | 'yashin' | 'kopa' | 'cup', key, theme }
   function awardArt(c, award, x, y, s, t, img) {
@@ -19116,7 +19249,7 @@ const Game2D = (() => {
     return () => { alive = false; };
   }
 
-  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
+  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, portrait, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }
@@ -19301,7 +19434,7 @@ function openSimTo(target) {
       ${ms.length ? `<div class="muted up" style="font-size:11px;margin-bottom:4px">${ms.length} ${ms.length === 1 ? 'jogo' : 'jogos'} do seu time no período</div>${list}${ms.length > 8 ? `<div class="muted" style="font-size:12px">e mais ${ms.length - 8}…</div>` : ''}` : '<div class="muted">Seu time não joga no período.</div>'}
       <div class="col" style="gap:8px;margin-top:14px">
         ${chk('user', 'Simular os jogos do meu time', 'Com a escalação salva (lesionados e suspensos são trocados automaticamente). Desmarcado, para no próximo jogo.')}
-        ${chk('stop', 'Parar em propostas e decisões', 'Proposta por jogador, proposta de emprego ou pedido que espera a sua resposta.')}
+        ${chk('stop', 'Parar em decisões importantes', 'Proposta por um titular ou proposta de emprego. Pedidos de jogadores e propostas por reservas esperam na caixa de entrada.')}
         ${chk('inj', 'Parar se um titular se lesionar', 'Para você ajustar a escalação.')}
       </div>`, `<button class="btn" data-a="closeModal">Cancelar</button><button class="btn primary" data-a="simToGo" data-d="${target}">Simular</button>`);
   }, { size: 'narrow' });
@@ -19309,8 +19442,10 @@ function openSimTo(target) {
 act('simOpt', (el) => { UI.simOpt[el.dataset.k] = el.checked; });
 act('simToGo', (el) => { const d = +el.dataset.d; closeAllModals(); simToDate(d, Object.assign({}, UI.simOpt)); });
 
+// what really needs the coach: an offer for one of his important players, or a job offer (player requests can wait)
 function decisionsCount() {
-  return S.tr.offers.filter((o) => o.status === 'open').length + S.inbox.filter((m) => m.act && !m.read).length;
+  const key = new Set(squadOf(S.user.team).sort(by((p) => p.o, -1)).slice(0, 14).map((p) => p.id));
+  return S.tr.offers.filter((o) => o.status === 'open' && !o.loan && key.has(o.pid)).length + S.inbox.filter((m) => m.type === 'job' && !m.read).length;
 }
 function simOverlay(target, start, res, note) {
   let el = document.getElementById('simov');
@@ -19325,8 +19460,8 @@ function simOverlay(target, start, res, note) {
   const rec = simRecord(res);
   el.innerHTML = `<div class="box"><div class="row" style="gap:10px"><div class="spin"></div><div class="grow"><b>Simulando…</b><div class="muted" style="font-size:13px">${fmtDate(S.date, 'wd')} → ${fmtDate(target, 'wd')}</div></div><b class="tnum">${pct}%</b></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    ${res.length ? `<div class="muted" style="font-size:12px;margin:10px 0 4px">${esc(teamShort(uid))}: ${rec.w}V ${rec.d}E ${rec.l}D</div><div class="col" style="gap:2px">${res.slice(-4).map((id) => simLine(S.matches[id])).join('')}</div>` : ''}
-    ${note ? `<div class="muted" style="font-size:12px;margin-top:8px">${esc(note)}</div>` : ''}
+    <div class="simov-res"><div class="muted" style="font-size:12px;margin:10px 0 4px">${res.length ? `${esc(teamShort(uid))}: ${rec.w}V ${rec.d}E ${rec.l}D` : 'Jogos do seu time aparecem aqui'}</div><div class="col" style="gap:2px">${res.slice(-4).map((id) => simLine(S.matches[id])).join('')}</div></div>
+    <div class="muted simov-note" style="font-size:12px;margin-top:8px">${note ? esc(note) : '&nbsp;'}</div>
     <div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn sm" id="simstop">Parar</button></div></div>`;
   el.querySelector('#simstop').onclick = () => { UI.simStop = true; };
 }
