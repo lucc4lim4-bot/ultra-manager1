@@ -2639,6 +2639,7 @@ function executeTransfer(p, toTeam, fee, opts = {}) {
   if (opts.loanFrom) p.loan = { from: opts.loanFrom, until: opts.until, o: p.o, g: 0 }; // o, g: overall at the start, games played
   const rec = { d: S.date, pid: p.id, n: p.n, from, to: toTeam, fee, loan: !!opts.loanFrom, o: p.o };
   S.tr.log.unshift(rec);
+  if (!S.presim && S.user && toTeam === S.user.team && !opts.loanFrom && !opts.noPres) queuePresentation(p, fee);
   if (S.tr.log.length > 400) S.tr.log.length = 400;
   const big = fee >= 50e6 || p.o > 85;
   if (big && !S.presim) {
@@ -5723,7 +5724,7 @@ const PL_ATTR_NAMES = ['Ritmo', 'Finalização', 'Passe', 'Drible', 'Defesa', 'F
 const PL_GK_ATTR_NAMES = ['Mergulho', 'Manejo', 'Chute', 'Reflexos', 'Velocidade', 'Posicionamento'];
 // how much one point in each attribute (pac, sho, pas, dri, def, phy) is worth in the overall, by position group
 const PL_W = { ATT: [0.2, 0.32, 0.1, 0.22, 0.02, 0.12], MID: [0.12, 0.12, 0.3, 0.22, 0.1, 0.14], DEF: [0.14, 0.02, 0.1, 0.1, 0.38, 0.26], GK: [0.2, 0.2, 0.1, 0.25, 0.05, 0.2] };
-const PL_DIFF = { facil: { o: 62, pot: 90, n: 'Fácil' }, normal: { o: 58, pot: 86, n: 'Normal' }, dificil: { o: 54, pot: 82, n: 'Difícil' } };
+const PL_DIFF = { facil: { o: 62, pot: 90, n: 'Fácil' }, normal: { o: 58, pot: 86, n: 'Normal' }, dificil: { o: 54, pot: 82, n: 'Difícil' }, lendario: { o: 52, pot: 79, n: 'Lendário' }, pesadelo: { o: 49, pot: 75, n: 'Pesadelo' } };
 const PL_INTENS = [['leve', 'Leve', 0.75, 2], ['normal', 'Normal', 1, 5], ['intenso', 'Intenso', 1.35, 9]]; // key, label, xp factor, fitness cost per week
 
 function plPlayer() { return S.pl ? S.players[S.pl.pid] : null; }
@@ -8309,6 +8310,9 @@ function viewUISettings() {
       ${setRow('Próximos jogos', 'Os 4 próximos compromissos do time', setSwitch('u', 'upNext', uiOn('upNext')))}
       ${setRow('Resultados da rodada', 'Os jogos da última rodada do campeonato', setSwitch('u', 'lastRound', uiOn('lastRound')))}
       ${setRow('Notícias', 'O carrossel de notícias ao lado', setSwitch('u', 'newsBox', uiOn('newsBox')))}
+      <div class="set-h">Animações</div>
+      ${setRow('Apresentação dos reforços', 'Revelação estilo FIFA quando o clube contrata alguém', setSwitch('u', 'presentAnim', uiOn('presentAnim')))}
+      ${setRow('Festa dos craques', 'Para reforços famosos: contrato assinado, embaixadinhas e bola para o alto no estádio', setSwitch('u', 'presentStar', uiOn('presentStar')))}
 `;
   } else if (tab === 'keys') {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
@@ -9373,17 +9377,33 @@ function cpEndSeason(C) {
   // league table: big clubs finish higher; a star lifts his team
   const exp = [0, 13, 9, 5, 3, 2][C.lvl] - star * 6; s.pos = clamp(Math.round(exp + (Math.random() - 0.5) * 7), 1, 20);
   if (!C.ban) {
-    if (s.pos === 1) s.tit.push(home ? `Campeonato nacional (${C.club})` : `Liga (${C.club})`);
-    if (Math.random() < [0, 0.05, 0.1, 0.18, 0.15, 0.2][C.lvl] + star * 0.1) s.tit.push(`Copa nacional (${C.club})`);
-    if (C.lvl >= 3 && Math.random() < [0, 0, 0, 0.1, 0.12, 0.25][C.lvl] + star * 0.12) s.tit.push(home && ['BRA', 'ARG', 'URU', 'COL'].includes(P.nat) ? `Libertadores (${C.club})` : `Champions League (${C.club})`);
+    const cn = cpClubNat(C.club, P.nat), L = CP_LEAGUE[cn] || [`L${cn}`, 'Liga nacional'], CU = CP_CUP[cn] || [`CUP${cn}`, 'Copa nacional'];
+    const T = (k, n, extra = {}) => s.tit.push(Object.assign({ k, n, club: C.club }, extra));
+    if (s.pos === 1) T(L[0], L[1]);
+    if (Math.random() < [0, 0.05, 0.1, 0.18, 0.15, 0.2][C.lvl] + star * 0.1) T(CU[0], CU[1]);
+    const st = cn === 'BRA' ? CP_STATE[C.club] : null; // the state championships of the Brazilian clubs (as in the career)
+    if (st && Math.random() < [0, 0.12, 0.25, 0.38, 0.38, 0.38][C.lvl] + star * 0.15) T('EST' + st[0], st[1]);
+    const sa = ['BRA', 'ARG', 'URU', 'COL'].includes(cn), eu = ['ESP', 'ENG', 'ITA', 'GER', 'FRA', 'POR', 'NED', 'BEL', 'CRO'].includes(cn);
+    let cont = null;
+    if (sa && Math.random() < [0, 0.01, 0.06, 0.16, 0.2, 0.2][C.lvl] + star * 0.12) cont = T('LIB', 'Libertadores') && 'LIB';
+    else if (sa && C.lvl <= 3 && Math.random() < [0, 0.05, 0.1, 0.06, 0, 0][C.lvl] + star * 0.05) T('SULA', 'Sul-Americana');
+    if (eu && C.lvl >= 3 && Math.random() < [0, 0, 0, 0.06, 0.12, 0.25][C.lvl] + star * 0.12) cont = T('UCL', 'Champions League') && 'UCL';
+    else if (eu && C.lvl >= 2 && C.lvl <= 4 && Math.random() < [0, 0, 0.06, 0.1, 0.06, 0][C.lvl] + star * 0.06) T('UEL', 'Europa League');
+    if (cont && Math.random() < 0.5) T('MUN', 'Mundial de Clubes');
+    // individual awards: top scorer of the league, the Golden Shoe, Bola de Prata (Brazil), Bola de Ouro
+    const topLine = (L[0] === 'BRA' ? 17 : C.lvl >= 4 ? 22 : 20) + (C.lvl - 3);
+    if (s.g >= topLine && Math.random() < 0.55 + (s.g - topLine) * 0.08) T('ART', `Artilheiro (${L[1]})`, { ind: 1 });
+    if (eu && C.lvl >= 3 && s.g >= 30 && Math.random() < 0.35 + (s.g - 30) * 0.06) { T('BOOT', 'Chuteira de Ouro', { ind: 1 }); s.news.push(`${P.name} leva a Chuteira de Ouro com ${s.g} gols!`); C.tot.boot = (C.tot.boot || 0) + 1; }
+    if (cn === 'BRA' && form >= 78 && s.ap >= 25 && Math.random() < clamp((form - 76) / 12, 0.05, 0.8)) T('PRATA', 'Bola de Prata', { ind: 1 });
     const ns = LG_NAT_STR[P.nat] || 75;
     if (form >= ns - 6 && C.age >= 18 && C.rep > 0) { const caps = rint(4, 11); s.caps = caps; C.tot.caps += caps; C.tot.ng += Math.round(caps * CP_RATES[P.pos][0] * Math.pow(form / 80, 3) * 0.8);
-      if ((C.year - 2026) % 4 === 0) { const win = Math.random() < clamp(0.04 + (ns - 76) * 0.012 + (form - ns) / 40, 0.01, 0.35); s.wc = win ? 'campeão' : ['fase de grupos', 'oitavas', 'quartas', 'semifinal', 'vice'][rint(0, 4)]; s.news.push(win ? `${P.name} campeão do mundo!` : `Copa do Mundo ${C.year}: a seleção parou nas ${s.wc}.`); if (win) { s.tit.push(`🏆 Copa do Mundo ${C.year}`); C.tot.wc++; } } }
-    if (form + s.g * 0.25 + s.a * 0.15 + s.tit.length * 2 + (s.wc === 'campeão' ? 6 : 0) + C.lvl > 112 && Math.random() < 0.6) { s.tit.push('🥇 Bola de Ouro'); C.tot.bo++; s.news.push(`${P.name} ganha a Bola de Ouro!`); }
+      if ((C.year - 2026) % 4 === 0) { const win = Math.random() < clamp(0.04 + (ns - 76) * 0.012 + (form - ns) / 40, 0.01, 0.35); s.wc = win ? 'campeão' : ['fase de grupos', 'oitavas', 'quartas', 'semifinal', 'vice'][rint(0, 4)]; s.news.push(win ? `${P.name} campeão do mundo!` : `Copa do Mundo ${C.year}: a seleção parou nas ${s.wc}.`); if (win) { T('WC', `Copa do Mundo ${C.year}`, { nat: 1 }); C.tot.wc++; } }
+      const ct = CP_CONT_NAT[P.nat]; if (ct && (C.year - 2028) % 4 === 0 && Math.random() < clamp(0.06 + (ns - 76) * 0.02 + (form - ns) / 35, 0.02, 0.5)) { T(ct[0], `${ct[1]} ${C.year}`, { nat: 1 }); s.news.push(`${P.name} campeão da ${ct[1]}!`); } }
+    if (form + s.g * 0.25 + s.a * 0.15 + s.tit.length * 2 + (s.wc === 'campeão' ? 6 : 0) + C.lvl > 112 && Math.random() < 0.6) { T('BO', 'Bola de Ouro', { ind: 1 }); C.tot.bo++; s.news.push(`${P.name} ganha a Bola de Ouro!`); }
     if (s.g >= 25) s.news.push(`${s.g} gols na temporada: ${P.name} é o nome do ano.`);
   } else s.news.push('Suspenso por doping: temporada perdida.');
   if (s.inj >= 8) s.news.push(`Lesão tirou ${P.name} de ${s.inj} semanas.`);
-  C.tot.g += s.g; C.tot.a += s.a; C.tot.ap += s.ap; C.tot.st += s.st; C.tot.tit += s.tit.filter((t) => !/Bola/.test(t)).length; C.trophies.push(...s.tit);
+  C.tot.g += s.g; C.tot.a += s.a; C.tot.ap += s.ap; C.tot.st += s.st; C.tot.tit += s.tit.filter((t) => !t.ind).length; C.trophies.push(...s.tit);
   C.rep = clamp(C.rep + s.g * 0.3 + s.tit.length * 4 + (s.ap > 25 ? 3 : -2), -30, 100);
   // development: minutes, role, club level and age; the potential moves a little with playing time
   const age = C.age, gap = C.pot - C.r, mf = clamp(sh, 0, 1);
@@ -9452,7 +9472,31 @@ act('cpAuto', () => { cpRun('auto'); render(); });
 act('cpChoose', (el) => { const C = UI.cp.C, e = CP_EVENTS.find((x) => x.k === el.dataset.k); if (!e || C.phase !== 'event') return; const msg = e.run(C); C.r = clamp(C.r, 40, 99); C.cur.news.push(`${e.t}: ${msg}`); C.last = msg; cpHalf(C); cpEndSeason(C); C.phase = C.done ? 'end' : 'end'; if (!C.done) { C.offers = cpOffers(C); C.phase = 'window'; } render(); });
 act('cpPath', (el) => { const C = UI.cp.C, o = C.offers && C.offers[+el.dataset.i]; if (!o) return; cpTake(o); render(); });
 act('cpRetire', () => { const C = UI.cp.C; C.done = true; render(); });
-function cpScore(C) { return Math.round(C.best * 10 + C.tot.g * 2 + C.tot.a + C.tot.tit * 25 + C.tot.caps + C.tot.bo * 100 + C.tot.wc * 120 - C.dopeCaught * 80); }
+// leagues and cups of the game, by the club's country (names and art as in the career mode)
+const CP_LEAGUE = { BRA: ['BRA', 'Brasileirão'], ARG: ['ARG', 'Liga Argentina'], POR: ['POR', 'Liga Portugal'], ESP: ['ESP', 'LaLiga'], FRA: ['FRA', 'Ligue 1'], ITA: ['ITA', 'Serie A'], GER: ['GER', 'Bundesliga'], ENG: ['ENG', 'Premier League'], NED: ['NED', 'Eredivisie'],
+  URU: ['LURU', 'Campeonato Uruguaio'], COL: ['LCOL', 'Liga Colombiana'], MEX: ['LMEX', 'Liga MX'], USA: ['LUSA', 'MLS'], JPN: ['LJPN', 'J1 League'], MAR: ['LMAR', 'Botola'], SEN: ['LSEN', 'Liga do Senegal'], NGA: ['LNGA', 'Liga Nigeriana'], BEL: ['LBEL', 'Pro League'], CRO: ['LCRO', 'HNL'] };
+const CP_CUP = { BRA: ['CUPBRA', 'Copa do Brasil'], ENG: ['CUPENG', 'FA Cup'], ESP: ['CUPESP', 'Copa do Rei'], ITA: ['CUPITA', 'Coppa Italia'], GER: ['CUPGER', 'Copa da Alemanha'], FRA: ['CUPFRA', 'Copa da França'], POR: ['CUPPOR', 'Taça de Portugal'], NED: ['CUPNED', 'Copa da Holanda'], ARG: ['CUPARG', 'Copa Argentina'] };
+const CP_STATE = { Palmeiras: ['SP', 'Paulistão'], 'São Paulo': ['SP', 'Paulistão'], Corinthians: ['SP', 'Paulistão'], Santos: ['SP', 'Paulistão'], Ituano: ['SP', 'Paulistão'], Mirassol: ['SP', 'Paulistão'], Novorizontino: ['SP', 'Paulistão'],
+  Flamengo: ['RJ', 'Carioca'], Fluminense: ['RJ', 'Carioca'], Botafogo: ['RJ', 'Carioca'], Vasco: ['RJ', 'Carioca'], 'Atlético-MG': ['MG', 'Mineiro'], Cruzeiro: ['MG', 'Mineiro'], Grêmio: ['RS', 'Gaúcho'], Internacional: ['RS', 'Gaúcho'], Juventude: ['RS', 'Gaúcho'],
+  'Athletico-PR': ['PR', 'Paranaense'], Coritiba: ['PR', 'Paranaense'], Bahia: ['BA', 'Baiano'], Fortaleza: ['CE', 'Cearense'], 'Ceará': ['CE', 'Cearense'], Chapecoense: ['SC', 'Catarinense'], 'Avaí': ['SC', 'Catarinense'], Sport: ['PE', 'Pernambucano'], 'Goiás': ['GO', 'Goiano'] };
+const CP_CONT_NAT = { BRA: ['COPA', 'Copa América'], ARG: ['COPA', 'Copa América'], URU: ['COPA', 'Copa América'], COL: ['COPA', 'Copa América'], ESP: ['EURO', 'Eurocopa'], FRA: ['EURO', 'Eurocopa'], ITA: ['EURO', 'Eurocopa'], GER: ['EURO', 'Eurocopa'], ENG: ['EURO', 'Eurocopa'], NED: ['EURO', 'Eurocopa'], POR: ['EURO', 'Eurocopa'], BEL: ['EURO', 'Eurocopa'], CRO: ['EURO', 'Eurocopa'] };
+const CP_EU_NAT = { Getafe: 'ESP', Bologna: 'ITA', Brighton: 'ENG', Freiburg: 'GER', Lille: 'FRA', Torino: 'ITA', Mainz: 'GER', Rennes: 'FRA', Villarreal: 'ESP', Sevilla: 'ESP', Roma: 'ITA', Napoli: 'ITA', Lazio: 'ITA', Lyon: 'FRA', Marseille: 'FRA', Tottenham: 'ENG', 'Aston Villa': 'ENG', Leverkusen: 'GER', Atalanta: 'ITA', Benfica: 'POR', Porto: 'POR',
+  Juventus: 'ITA', Milan: 'ITA', Inter: 'ITA', 'Atlético de Madrid': 'ESP', Chelsea: 'ENG', 'Manchester United': 'ENG', Dortmund: 'GER', Arsenal: 'ENG', 'Real Madrid': 'ESP', Barcelona: 'ESP', 'Manchester City': 'ENG', Bayern: 'GER', Liverpool: 'ENG', PSG: 'FRA' };
+function cpClubNat(club, fallback) { if (CP_EU_NAT[club]) return CP_EU_NAT[club]; for (const c in CP_CLUBS) if (CP_CLUBS[c].some((t) => t.some((s) => s.startsWith(club + ':')))) return c; return fallback; }
+// the individual awards get the game's own art (ball, boot), the rest use the trophies of the career mode
+function cpAwardIcon(k, sz = 46) {
+  if (k === 'BO' || k === 'PRATA' || k === 'ART') { const g = k === 'PRATA' ? ['#ffffff', '#cfd8df', '#7e8a95'] : k === 'ART' ? ['#ffffff', '#e8e8e8', '#9aa0a6'] : ['#fff4b0', '#f5c542', '#a27408'];
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 40 40"><defs><radialGradient id="cpa${k}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="${g[0]}"/><stop offset=".5" stop-color="${g[1]}"/><stop offset="1" stop-color="${g[2]}"/></radialGradient></defs><rect x="12" y="31" width="16" height="6" rx="1.5" fill="#1a1a1a"/><path d="M17 31 L23 31 L21 26 L19 26Z" fill="${g[1]}"/><circle cx="20" cy="16" r="11" fill="url(#cpa${k})"/><g fill="none" stroke="rgba(0,0,0,.25)" stroke-width="1"><circle cx="20" cy="16" r="3.6"/><path d="M20 12.4V5.6M23.4 17.1l6.3 2.2M16.6 17.1l-6.3 2.2M22 19.2l3.8 5.5M18 19.2l-3.8 5.5"/></g></svg>`; }
+  if (k === 'BOOT') return `<svg width="${sz}" height="${sz}" viewBox="0 0 40 40"><defs><linearGradient id="cpaboot" x1="0" x2="1"><stop offset="0" stop-color="#a27408"/><stop offset=".45" stop-color="#fff4b0"/><stop offset="1" stop-color="#c98a14"/></linearGradient></defs><rect x="8" y="32" width="24" height="5" rx="1.5" fill="#1a1a1a"/><path d="M11 10 L18 10 L19 20 C24 21 31 22 33 26 C34 28 32 30 29 30 L11 30 C9 30 9 28 9.5 26Z" fill="url(#cpaboot)" stroke="#7d4d08" stroke-width=".8"/><path d="M13 30v2M18 30v2M24 30v2M29 30v2" stroke="#7d4d08" stroke-width="1.6"/></svg>`;
+  return typeof trophySVG === 'function' ? trophySVG(k, sz) : '🏆';
+}
+function cpShelf(list) {
+  if (!list.length) return '<p class="muted" style="margin:0">A estante ainda está vazia.</p>';
+  const m = new Map(); for (const t of list) { const id = t.k + '|' + t.n.replace(/ \d{4}$/, ''); const e = m.get(id) || { k: t.k, n: t.n.replace(/ \d{4}$/, ''), ind: t.ind, nat: t.nat, c: 0, clubs: new Set() }; e.c++; if (t.club && !t.nat) e.clubs.add(t.club); m.set(id, e); }
+  const rank = (e) => (e.k === 'BO' ? 0 : e.k === 'WC' ? 1 : e.k === 'BOOT' ? 2 : ['UCL', 'LIB', 'MUN'].includes(e.k) ? 3 : e.nat ? 4 : e.ind ? 7 : 5);
+  return `<div class="cp-shelf">${[...m.values()].sort((x, y) => rank(x) - rank(y) || y.c - x.c).map((e) => `<div class="cp-tro ${e.ind ? 'ind' : ''}" title="${esc([...e.clubs].join(', '))}"><div class="cp-tro-art">${cpAwardIcon(e.k, 46)}${e.c > 1 ? `<b>×${e.c}</b>` : ''}</div><span>${esc(e.n)}</span></div>`).join('')}</div>`;
+}
+function cpScore(C) { return Math.round(C.best * 10 + C.tot.g * 2 + C.tot.a + C.tot.tit * 25 + C.tot.caps + C.tot.bo * 100 + (C.tot.boot || 0) * 40 + C.tot.wc * 120 - C.dopeCaught * 80); }
 function cpRank(sc) { return sc > 1900 ? ['LENDA', 'Um dos maiores da história do futebol.'] : sc > 1500 ? ['CRAQUE DE ÉPOCA', 'Dominou uma geração.'] : sc > 1200 ? ['ÍDOLO', 'Idolatrado pelas torcidas por onde passou.'] : sc > 1000 ? ['BOA CARREIRA', 'Respeitado, com títulos e muitos jogos.'] : sc > 850 ? ['JOGADOR COMUM', 'Carreira honesta, sem grandes picos.'] : ['PROMESSA QUE NÃO VINGOU', 'O talento prometia mais.']; }
 const cpMoney = (v) => (v >= 1e6 ? `€${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1)}M` : `€${Math.round(v / 1e3)}mil`);
 act('cpShare', async () => {
@@ -9489,7 +9533,8 @@ function viewCopeiro() {
     action = `<div class="panel cp-final"><div class="cp-final-card"><div class="cp-fc-top">${cpCrest(C.clubs[C.clubs.length - 1], 40)}<div class="grow"><div class="cp-fc-name">${esc(P.name)}</div><div class="cp-fc-sub">${wcFlag(P.nat, 14)} ${esc(natN(P.nat))} · ${P.pos} · nº ${P.num}</div></div><div class="cp-fc-ovr"><b>${C.best}</b><span>melhor OVR</span></div></div>
         <div class="cp-fc-rank">${rk[0]}</div><p>${esc(rk[1])}${C.dopeCaught ? ' A mancha do doping ficou na biografia.' : ''}</p>
         <div class="cp-fc-stats"><div><b>${C.tot.ap}</b><span>jogos</span></div><div><b>${C.tot.g}</b><span>gols</span></div><div><b>${C.tot.a}</b><span>assist.</span></div><div><b>${C.tot.tit}</b><span>títulos</span></div><div><b>${C.tot.caps}</b><span>seleção</span></div><div><b>${sc}</b><span>pontos</span></div></div>
-        <div class="cp-fc-clubs">${C.clubs.map((c) => `<span>${cpCrest(c, 22)}${esc(c)}</span>`).join('<i>→</i>')}</div></div>
+        <div class="cp-fc-clubs">${C.clubs.map((c) => `<span>${cpCrest(c, 22)}${esc(c)}</span>`).join('<i>→</i>')}</div>
+        ${C.trophies.length ? `<div class="cp-fc-tro">${cpShelf(C.trophies)}</div>` : ''}</div>
       <div class="row wrap" style="gap:8px;justify-content:center;margin-top:12px"><button class="btn" data-a="cpShare">Copiar resumo</button><button class="btn primary" data-a="openCopeiro">Nova carreira</button></div></div>`;
   } else if (C.phase === 'event') {
     const s = C.cur;
@@ -9503,15 +9548,15 @@ function viewCopeiro() {
     action = `<div class="panel cp-act"><div class="grow"><b>Temporada ${C.year}</b> · ${C.age} anos · ${cpCrest(C.club, 18)} ${esc(C.club)}${C.loanFrom ? ' (emprestado)' : ''}${C.ban ? ' · <span style="color:var(--loss)">suspenso</span>' : ''}</div>
       <button class="btn gold" data-a="cpSeason">▶ Jogar temporada</button><button class="btn" data-a="cpToDecision">⏩ Até a próxima decisão</button><button class="btn ghost" data-a="cpAuto">⏭ Até a aposentadoria</button></div>`;
   }
-  const rows = C.seasons.slice().reverse().map((x) => `<tr><td>${x.year}</td><td>${x.age}</td><td><span class="cp-cl">${cpCrest(x.club, 18)}${esc(x.club)}${x.loan ? ' <small class="muted">emp.</small>' : ''}</span>${x.move ? ` <span class="muted">→ ${esc(x.move)}</span>` : ''}</td><td class="n"><b>${x.r}</b></td><td class="n">${x.ap}</td><td class="n">${x.st}</td><td class="n">${x.g}</td><td class="n">${x.a}</td><td class="n">${x.pos}º</td><td class="n">${x.inj ? x.inj + 'sem' : '—'}</td><td class="n">${cpMoney(x.val)}</td><td>${x.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join(' ')}</td></tr>`).join('');
+  const rows = C.seasons.slice().reverse().map((x) => `<tr><td>${x.year}</td><td>${x.age}</td><td><span class="cp-cl">${cpCrest(x.club, 18)}${esc(x.club)}${x.loan ? ' <small class="muted">emp.</small>' : ''}</span>${x.move ? ` <span class="muted">→ ${esc(x.move)}</span>` : ''}</td><td class="n"><b>${x.r}</b></td><td class="n">${x.ap}</td><td class="n">${x.st}</td><td class="n">${x.g}</td><td class="n">${x.a}</td><td class="n">${x.pos}º</td><td class="n">${x.inj ? x.inj + 'sem' : '—'}</td><td class="n">${cpMoney(x.val)}</td><td><span class="cp-tmini">${x.tit.map((t) => `<span title="${esc(t.n)}">${cpAwardIcon(t.k, 20)}</span>`).join('')}</span></td></tr>`).join('');
   const news = (C.phase === 'event' ? C.cur.news : last && last.news) || [];
   return `<div class="page md-page">${top}<div class="lg-wrap"><div class="col" style="gap:12px">${action}
       ${news.length && !C.done ? `<div class="panel lg-news"><div class="muted" style="font-size:12px">Manchetes</div>${news.map((n) => `<div class="lg-hl">📰 ${esc(n)}</div>`).join('')}</div>` : ''}
       <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} pela seleção</span></h3>${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">Tit.</th><th class="n">G</th><th class="n">A</th><th class="n">Liga</th><th class="n">Lesão</th><th class="n">Valor</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A primeira temporada vai começar.</div>'}</div></div>
     <div class="lg-side"><div class="lg-card ${C.r >= 88 ? 'sp' : C.r >= 80 ? 'au' : C.r >= 70 ? 'ag' : 'cu'}"><div class="lg-o"><b>${C.r}</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name)}</div><div class="lg-sub">${wcFlag(P.nat, 16)} nº ${P.num} · ${C.age} anos</div>
       <div class="lg-at"><div><span>POT</span><b>${C.pot}</b></div><div><span>VALOR</span><b style="font-size:14px">${cpMoney(last ? last.val : cpValue(C.r, C.age, C.lvl))}</b></div><div><span>TÍT.</span><b>${C.tot.tit}</b></div><div><span>GOLS</span><b>${C.tot.g}</b></div></div></div>
-      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3>${trophyShelf(C.trophies)}
-      <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
+      <div class="panel" style="margin-top:12px"><h3>Sala de troféus <span class="sub">${C.tot.tit} títulos</span></h3>${cpShelf(C.trophies)}
+      <div class="grid g3" style="gap:6px;margin-top:10px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Chuteiras</div><div class="v">${C.tot.boot || 0}</div></div><div class="stat-tile"><div class="k">Copas</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
 }
 
 function viewStart() {
@@ -12741,6 +12786,34 @@ function showCelebration() {
   };
 }
 // the awards night: the winner walks on stage and lifts the trophy (the game's own 2D models), one award after the other
+// ---------- signing presentation: a reveal for every new signing; big names get the contract and the stadium show
+const PRES_Q = [];
+function queuePresentation(p, fee) {
+  if (!uiOn('presentAnim') || S.pl || S.mode === 'national') return;
+  const star = uiOn('presentStar') && (p.o >= 84 || fee >= 40e6 || (p.rep || 0) >= 85);
+  PRES_Q.push({ pid: p.id, team: S.user.team, fee, star, from: p.t });
+  setTimeout(runPresentations, 350);
+}
+function runPresentations() {
+  if (UI.presShowing || !PRES_Q.length) return;
+  if (document.querySelector('.award-show, .celebrate, .simov')) { setTimeout(runPresentations, 1200); return; }
+  const it = PRES_Q.shift(), p = S.players[it.pid], t = S.teams[it.team]; if (!p || !t) { runPresentations(); return; }
+  UI.presShowing = true;
+  const prev = (S.tr.log.find((r) => r.pid === p.id && r.to === t.id) || {}).from;
+  const wrap = document.createElement('div'); wrap.className = 'award-show pres-show';
+  wrap.style.cssText = `--ct-a:${t.c1 || '#335'};--ct-b:#05070a;--ct-acc:${lum(t.c1 || '#335') > 0.6 ? (t.c2 || '#f6cf45') : '#f6cf45'}`;
+  wrap.innerHTML = `<div class="as-in"><div class="as-top"><div class="as-ev">${it.star ? 'Reforço de peso' : 'Novo reforço'}</div><div class="as-sub">${esc(t.n)}</div></div>
+    <canvas class="as-cv" width="960" height="540"></canvas>
+    <div class="as-cap"><div class="as-lbl">${esc(POS_LONG[p.p] || p.p)} · ${p.age} anos · ${p.o} de overall</div><div class="as-name in">${esc(p.n)}</div>
+      <div class="as-club">${prev && S.teams[prev] ? `${crest(prev, 24)}<span>${esc(teamShort(prev))}</span><span class="muted">→</span>` : ''}${crest(t, 28)}<span>${esc(t.n)}</span></div><div class="as-line">${it.fee ? `Valor: ${money(it.fee)}` : 'Chegou sem custo de transferência'}</div></div>
+    <div class="as-btns"><button class="btn" data-x="skip">Pular</button><button class="btn primary big" data-x="next">Bem-vindo!</button></div></div>`;
+  document.body.appendChild(wrap);
+  let stop = () => {};
+  try { stop = Game2D.presentation(wrap.querySelector('.as-cv'), { team: t.id, pid: p.id, star: it.star }) || (() => {}); } catch (e) { console.error(e); }
+  const close = () => { stop(); wrap.remove(); UI.presShowing = false; if (PRES_Q.length) setTimeout(runPresentations, 200); };
+  wrap.querySelector('[data-x="next"]').onclick = close; wrap.querySelector('[data-x="skip"]').onclick = () => { PRES_Q.length = 0; close(); };
+}
+if (/debug=1/.test(location.search)) window.__umcPres = (pid, star) => { const p = S.players[pid]; PRES_Q.push({ pid, team: S.user.team, fee: 50e6, star: !!star }); runPresentations(); };
 function showAwardShow() {
   const show = S.awShows && S.awShows.shift(); if (!show || !show.items || !show.items.length) return;
   UI.awShowing = true;
@@ -14360,7 +14433,7 @@ try { window.__G3D = G3D; } catch (e) { /* node */ }
 // match settings kept on this device
 const G2PREF = (() => { try { return JSON.parse(localStorage.getItem('um-g2d') || '{}') || {}; } catch (e) { return {}; } })();
 function saveG2Pref() { try { localStorage.setItem('um-g2d', JSON.stringify(G2PREF)); } catch (e) { /* storage unavailable */ } }
-const G2_DIFFS = [['facil', 'Fácil'], ['normal', 'Normal'], ['dificil', 'Difícil']];
+const G2_DIFFS = [['facil', 'Fácil'], ['normal', 'Normal'], ['dificil', 'Difícil'], ['lendario', 'Lendário'], ['pesadelo', 'Pesadelo']];
 const G2_CAMS = [['perto', 'Perto'], ['normal', 'Normal'], ['longe', 'Longe']];
 const G2_ZOOM = { perto: 1.25, normal: 1, longe: 0.8 };
 function g2Defaults() {
@@ -14607,6 +14680,8 @@ const Game2D = (() => {
     facil: { tackle: -0.09, passErr: 1.5, speed: 0.95, cpuSave: -0.08, userSave: 0.08, shootErr: 1.25, press: 1, slide: 0.025 },
     normal: { tackle: 0, passErr: 1, speed: 1, cpuSave: 0, userSave: 0, shootErr: 1, press: 2, slide: 0.045 },
     dificil: { tackle: 0.07, passErr: 0.7, speed: 1.04, cpuSave: 0.06, userSave: -0.04, shootErr: 0.85, press: 3, slide: 0.055 },
+    lendario: { tackle: 0.12, passErr: 0.5, speed: 1.07, cpuSave: 0.1, userSave: -0.07, shootErr: 0.72, press: 3, slide: 0.065 },
+    pesadelo: { tackle: 0.17, passErr: 0.32, speed: 1.1, cpuSave: 0.14, userSave: -0.1, shootErr: 0.6, press: 4, slide: 0.075 },
   };
   const KEYS = {};
   let D3 = false, V3 = { cx: 34, cy: 52 }, d3last = 0;
@@ -20340,7 +20415,7 @@ const Game2D = (() => {
     const th = spec.theme || { a: spec.award === 'prata' ? '#127a74' : '#7a5a12', b: '#07090c', acc: spec.award === 'prata' ? '#dff7ff' : '#ffd76a' };
     let img = null; if (spec.award === 'cup' && spec.key && typeof trophySVG === 'function') { img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(trophySVG(spec.key, 200).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')); }
     const conf = Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: -Math.random() * H, vy: 40 + Math.random() * 70, vx: (Math.random() - 0.5) * 30, a: Math.random() * 6, r: 3 + Math.random() * 4, c: [th.acc, '#ffffff', team.c1, team.c2 || th.a][Math.floor(Math.random() * 4)] }));
-    const flashes = [];
+    const flashes = [], fws = [], sparks = []; let lastFw = 0, burst = false;
     let alive = true, t0 = performance.now(), last = t0;
     const s = spec.kind === 'team' ? H / 6.2 : Math.min(W, H) / 4.4; // player scale (screen px per metre-ish)
     const cx = W / 2, floor = H * 0.86;
@@ -20358,10 +20433,24 @@ const Game2D = (() => {
         // the stage floor and the spotlight on him
         const fl = c2d.createLinearGradient(0, floor - H * 0.06, 0, H); fl.addColorStop(0, shadeHex(th.a, -0.6)); fl.addColorStop(1, '#020203'); c2d.fillStyle = fl; c2d.fillRect(0, floor - H * 0.06, W, H);
         const spot = c2d.createRadialGradient(cx, floor, 4, cx, floor, W * 0.28); spot.addColorStop(0, 'rgba(255,248,220,.45)'); spot.addColorStop(1, 'rgba(255,248,220,0)'); c2d.fillStyle = spot; c2d.beginPath(); c2d.ellipse(cx, floor, W * 0.28, H * 0.07, 0, 0, Math.PI * 2); c2d.fill();
-        // the winner walks on, receives it, lifts it
-        const walkEnd = 1.5, lift = 2.1;
+        // the sequence: the trophy waits on a lit pedestal, the winner walks on, takes it and lifts it high
+        const walkStart = spec.kind === 'team' ? 0.3 : 0.8, walkEnd = walkStart + 1.4, grab = walkEnd + 0.7, lift = grab + 0.15;
         G.time += dt;
-        const pX = t < walkEnd ? lerp(W + s, cx, ease(clamp(t / walkEnd, 0, 1))) : cx;
+        const pedX = cx + s * (spec.kind === 'team' ? 0 : 1.25), pedTop = floor - s * 0.95;
+        // a light sweep across the LED wall before he comes on
+        if (t < walkEnd) { const sx = ((t / walkEnd) * 1.4 - 0.2) * W, sw = c2d.createLinearGradient(sx - W * 0.12, 0, sx + W * 0.12, 0); sw.addColorStop(0, 'rgba(255,255,255,0)'); sw.addColorStop(0.5, `rgba(255,255,255,${0.12 * (1 - t / walkEnd)})`); sw.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = sw; c2d.fillRect(0, H * 0.08, W, H * 0.5); }
+        // fireworks behind everything once it is lifted
+        if (t > lift && t - lastFw > 0.55) { lastFw = t; const fx = W * (0.12 + Math.random() * 0.76), fy = H * (0.12 + Math.random() * 0.26), col = [th.acc, '#ffffff', shadeHex(th.a, 0.5), '#ffd76a'][Math.floor(Math.random() * 4)]; for (let k = 0; k < 42; k++) { const an = (k / 42) * Math.PI * 2, sp = (0.6 + Math.random() * 0.5) * H * 0.22; fws.push({ x: fx, y: fy, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: 1.3, c: col }); } }
+        for (const f of fws) { f.life -= dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += H * 0.12 * dt; f.vx *= 0.985; f.vy *= 0.985; if (f.life > 0) { c2d.globalAlpha = Math.min(1, f.life); c2d.fillStyle = f.c; c2d.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); } }
+        c2d.globalAlpha = 1; while (fws.length && fws[0].life <= 0) fws.shift();
+        // where the trophy is: on the pedestal, then in his hands, then above his head
+        const pX = t < walkStart ? W + s * 2 : t < walkEnd ? lerp(W + s, cx, ease(clamp((t - walkStart) / (walkEnd - walkStart), 0, 1))) : cx;
+        const up = t > lift ? ease(Math.min(1, (t - lift) / 0.45)) : 0, bob = t > lift + 0.45 ? Math.sin(t * 4) * s * 0.05 : 0;
+        let tx = pedX, ty = pedTop;
+        if (t > walkEnd) { const k = ease(clamp((t - walkEnd) / (grab - walkEnd), 0, 1)); tx = lerp(pedX, pX, k); ty = lerp(pedTop, floor - s * 0.55, k); }
+        if (t > lift) { tx = pX; ty = floor - s * lerp(0.55, 2.45, up) + bob; }
+        // rays of light behind the raised trophy
+        if (t > lift) { c2d.save(); c2d.translate(tx, ty - s * 0.7); c2d.rotate(t * 0.35); for (let k = 0; k < 12; k++) { c2d.rotate(Math.PI / 6); c2d.fillStyle = `rgba(255,248,214,${0.07 * up})`; c2d.beginPath(); c2d.moveTo(0, 0); c2d.lineTo(W, -s * 0.5); c2d.lineTo(W, s * 0.5); c2d.closePath(); c2d.fill(); } c2d.restore(); }
         if (t < walkEnd) { Object.assign(star, { dx: -1, dy: 0.15, vx: -3, vy: 0 }); star.anim = (star.anim || 0) + dt * 9; G.state = 'play'; G.celebr = null; }
         else if (t < lift) { Object.assign(star, { dx: 0, dy: 1, vx: 0, vy: 0 }); G.state = 'play'; G.celebr = null; }
         else { Object.assign(star, { dx: 0, dy: 1, vx: 0, vy: 0 }); G.state = 'goal'; G.celebr = G.celebr || { kind: 'sky', scorer: star, t0: G.time - 0.4 }; }
@@ -20371,11 +20460,16 @@ const Game2D = (() => {
           Object.assign(p, { dx: -side * 0.3, dy: 1, vx: 0, vy: 0, jmp: t > lift ? Math.abs(Math.sin(t * 4 + i)) * 0.9 : 0 });
           drawPlayer(p, mx, my, s * 0.86);
         });
-        drawPlayer(star, pX, floor, s);
-        const up = t > lift ? Math.min(1, (t - lift) / 0.35) : t > walkEnd ? 0.15 : 0;
-        if (t > walkEnd) { const bob = t > lift ? Math.sin(t * 4) * s * 0.06 : 0; awardArt(c2d, spec.award, pX, floor - s * lerp(1.55, 2.55, ease(up)) + bob, s * (spec.award === 'cup' ? 0.62 : 0.62), t, img); }
+        // the pedestal (individual awards) with its glow, until the trophy leaves it
+        if (spec.kind !== 'team') { const pa = t > grab ? Math.max(0, 1 - (t - grab) * 2) : 1; if (pa > 0) { c2d.globalAlpha = pa; const pg = c2d.createLinearGradient(pedX - s * 0.3, 0, pedX + s * 0.3, 0); pg.addColorStop(0, '#0b0d10'); pg.addColorStop(0.5, '#2a2f36'); pg.addColorStop(1, '#0b0d10'); c2d.fillStyle = pg; c2d.fillRect(pedX - s * 0.3, pedTop, s * 0.6, floor - pedTop); c2d.fillStyle = th.acc; c2d.fillRect(pedX - s * 0.34, pedTop - s * 0.04, s * 0.68, s * 0.05); const gl = c2d.createRadialGradient(pedX, pedTop - s * 0.6, 2, pedX, pedTop - s * 0.6, s * 1.1); gl.addColorStop(0, `rgba(255,250,225,${0.35 * (0.7 + 0.3 * Math.sin(t * 3))})`); gl.addColorStop(1, 'rgba(255,250,225,0)'); c2d.fillStyle = gl; c2d.fillRect(pedX - s * 1.2, pedTop - s * 1.8, s * 2.4, s * 2.4); c2d.globalAlpha = 1; } }
+        if (t >= walkStart) drawPlayer(star, pX, floor, s);
+        if (spec.kind !== 'team' || t > walkEnd) awardArt(c2d, spec.award, tx, ty, s * 0.62, t, img);
+        // the moment it goes up: a burst of sparks from the trophy
+        if (t > lift && !burst) { burst = true; for (let k = 0; k < 70; k++) { const an = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, sp = H * (0.25 + Math.random() * 0.45); sparks.push({ x: tx, y: ty - s * 0.6, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: 1 + Math.random() * 0.8, c: Math.random() < 0.5 ? th.acc : '#fff6c8' }); } }
+        for (const p of sparks) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += H * 0.9 * dt; if (p.life > 0) { c2d.globalAlpha = Math.min(1, p.life); c2d.fillStyle = p.c; c2d.beginPath(); c2d.arc(p.x, p.y, Math.max(1, s * 0.035), 0, Math.PI * 2); c2d.fill(); } }
+        c2d.globalAlpha = 1;
         // camera flashes and confetti once it is up
-        if (t > lift && Math.random() < 0.18) flashes.push({ x: Math.random() * W, y: H * (0.55 + Math.random() * 0.35), a: 1 });
+        if (t > lift && Math.random() < 0.22) flashes.push({ x: Math.random() * W, y: H * (0.55 + Math.random() * 0.35), a: 1 });
         for (const f of flashes) { const g2 = c2d.createRadialGradient(f.x, f.y, 0, f.x, f.y, 26); g2.addColorStop(0, `rgba(255,255,255,${f.a})`); g2.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = g2; c2d.fillRect(f.x - 26, f.y - 26, 52, 52); f.a -= dt * 4; }
         while (flashes.length && flashes[0].a <= 0) flashes.shift();
         if (t > lift) for (const p of conf) { p.y += p.vy * dt; p.x += p.vx * dt; p.a += dt * 4; if (p.y > H) { p.y = -10; p.x = Math.random() * W; } c2d.save(); c2d.translate(p.x, p.y); c2d.rotate(p.a); c2d.fillStyle = p.c; c2d.fillRect(-p.r, -p.r * 0.4, p.r * 2, p.r * 0.8); c2d.restore(); }
@@ -20388,7 +20482,123 @@ const Game2D = (() => {
     return () => { alive = false; };
   }
 
-  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, portrait, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
+  // ---------------------------------------------------------------- signing presentation (the game's own 2D model)
+  // spec: { team, pid, star }: a walk-out reveal (nation, position, club), then for big names the contract signing,
+  // keepy-uppies on the pitch and the ball kicked high in a full stadium
+  function presentation(canvas, spec) {
+    const lerp = (x, y, k) => x + (y - x) * k, ease = (u) => u * u * (3 - 2 * u);
+    const team = S.teams[spec.team], pl = S.players[spec.pid]; if (!canvas || !team || !pl) return null;
+    const opp = Object.values(S.teams).find((x) => x.id !== team.id && !x.isNat && x.c === team.c) || Object.values(S.teams).find((x) => x.id !== team.id && !x.isNat);
+    const mine = { G: null, TEX: null, T: { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 } };
+    const sv = () => ({ G, cv, ctx, TEX, D3, T, user: S.user && S.user.team, date: S.date });
+    const put = (o) => { G = o.G; cv = o.cv; ctx = o.ctx; TEX = o.TEX; D3 = o.D3; T = o.T; };
+    const outer = sv();
+    let ok = false, sp = null;
+    try {
+      if (S.user) S.user.team = team.id;
+      const m = { id: 'pres', h: team.id, a: opp.id, c: 0, d: S.date, r: 0, fr: true };
+      create(m, startMatchState(m, { user: team.id }), { minutes: 6 });
+      G.state = 'play'; G.time = 10; G.landscape = false; G.ctrl = null; G.ball.owner = null; G.pk = null; G.ball.x = -50; G.ball.y = -50;
+      sp = G.players.find((q) => q.pid === pl.id && q.team === 0) || G.players.find((q) => q.team === 0 && !q.gk && !q.out);
+      if (sp.pid !== pl.id) { applyPlayer(sp, pl); sp.pid = pl.id; }
+      mine.G = G; mine.TEX = TEX; ok = true;
+    } catch (e) { console.error('presentation', e); }
+    put(outer); if (S.user) S.user.team = outer.user; S.date = outer.date;
+    if (!ok) return null;
+    const c2d = canvas.getContext('2d'), W = canvas.width, H = canvas.height, c1 = team.c1 || '#335', c2 = team.c2 || '#fff';
+    const crestImg = new Image(); try { crestImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(crest(team, 120).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')); } catch (e) { /* */ }
+    const nat = S.nations && S.nations[pl.nat], posName = (typeof POS_PT !== 'undefined' && POS_PT[pl.p]) || pl.p;
+    const crowd = Array.from({ length: 520 }, (_, i) => ({ x: (i % 52) / 52 * W + Math.random() * 8, y: H * (0.1 + Math.floor(i / 52) * 0.034), c: [c1, c2, '#f2f2f2', shadeHex(c1, -0.3)][Math.floor(Math.random() * 4)], ph: Math.random() * 6 }));
+    const flashes = [];
+    const REVEAL = 3.4, SIGN = spec.star ? 3.6 : 0, JUG = spec.star ? 6.2 : 0, total = REVEAL + SIGN + JUG + 2;
+    let alive = true, t0 = performance.now(), last = t0, ink = 0, ballY = 0, ballV = 0, touches = 0, phaseK = '';
+    const s = Math.min(W, H) / 4.2, cx = W / 2, floor = H * 0.86;
+    const ball = (x, y, r) => { c2d.fillStyle = 'rgba(0,0,0,.28)'; c2d.beginPath(); c2d.ellipse(x, floor + 2, r * 1.1, r * 0.32, 0, 0, Math.PI * 2); c2d.fill(); c2d.fillStyle = '#fafafa'; c2d.beginPath(); c2d.arc(x, y, r, 0, Math.PI * 2); c2d.fill(); c2d.strokeStyle = 'rgba(0,0,0,.35)'; c2d.lineWidth = 1; c2d.stroke(); c2d.fillStyle = '#222'; c2d.beginPath(); for (let i = 0; i < 5; i++) { const an = -Math.PI / 2 + i * Math.PI * 2 / 5; c2d[i ? 'lineTo' : 'moveTo'](x + Math.cos(an) * r * 0.42, y + Math.sin(an) * r * 0.42); } c2d.closePath(); c2d.fill(); };
+    const frame = (now) => {
+      if (!alive) return;
+      const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const o = sv(); put({ G: mine.G, cv: canvas, ctx: c2d, TEX: mine.TEX, D3: false, T: mine.T });
+      try {
+        c2d.setTransform(1, 0, 0, 1, 0, 0); c2d.globalAlpha = 1;
+        G.time += dt; sp.kickT = Math.max(0, (sp.kickT || 0) - dt);
+        if (t < REVEAL) { // 1) walk-out reveal: nation, position, club, then the player in the light
+          phaseK = 'reveal';
+          const bg = c2d.createRadialGradient(cx, H * 0.45, 10, cx, H * 0.45, W * 0.7); bg.addColorStop(0, shadeHex(c1, -0.35)); bg.addColorStop(1, '#030405'); c2d.fillStyle = bg; c2d.fillRect(0, 0, W, H);
+          for (let k = 0; k < 10; k++) { c2d.save(); c2d.translate(cx, H * 0.45); c2d.rotate(t * 0.25 + k * Math.PI / 5); c2d.fillStyle = 'rgba(255,255,255,.035)'; c2d.beginPath(); c2d.moveTo(0, 0); c2d.lineTo(W, -40); c2d.lineTo(W, 40); c2d.closePath(); c2d.fill(); c2d.restore(); }
+          const beat = Math.floor(t / 0.75), bt = (t % 0.75) / 0.75;
+          c2d.textAlign = 'center'; c2d.textBaseline = 'middle';
+          if (beat < 3) {
+            const a = bt < 0.2 ? bt / 0.2 : bt > 0.8 ? (1 - bt) / 0.2 : 1, sc = 0.9 + 0.1 * ease(Math.min(1, bt / 0.3));
+            c2d.globalAlpha = a; c2d.save(); c2d.translate(cx, H * 0.45); c2d.scale(sc, sc);
+            if (beat === 0) { c2d.fillStyle = '#fff'; c2d.font = `900 ${Math.round(H * 0.12)}px "Barlow Condensed", sans-serif`; c2d.fillText((nat ? nat.n : pl.nat || '').toUpperCase(), 0, 0); }
+            else if (beat === 1) { c2d.fillStyle = '#f6cf45'; c2d.font = `900 ${Math.round(H * 0.16)}px "Barlow Condensed", sans-serif`; c2d.fillText(posName, 0, -H * 0.03); c2d.fillStyle = '#fff'; c2d.font = `700 ${Math.round(H * 0.05)}px "Barlow Condensed", sans-serif`; c2d.fillText(((typeof POS_LONG !== 'undefined' && POS_LONG[pl.p]) || '').toUpperCase(), 0, H * 0.08); }
+            else if (crestImg.complete && crestImg.naturalWidth) { const z = H * 0.36; c2d.drawImage(crestImg, -z / 2, -z / 2, z, z); }
+            c2d.restore(); c2d.globalAlpha = 1;
+          } else {
+            const k = ease(Math.min(1, (t - 2.25) / 0.5));
+            if (t < 2.45) { c2d.fillStyle = `rgba(255,255,255,${1 - (t - 2.25) / 0.2})`; c2d.fillRect(0, 0, W, H); }
+            const spot = c2d.createRadialGradient(cx, floor, 4, cx, floor, W * 0.3); spot.addColorStop(0, `rgba(255,248,220,${0.5 * k})`); spot.addColorStop(1, 'rgba(255,248,220,0)'); c2d.fillStyle = spot; c2d.beginPath(); c2d.ellipse(cx, floor, W * 0.3, H * 0.08, 0, 0, Math.PI * 2); c2d.fill();
+            Object.assign(sp, { dx: 0, dy: 1, vx: 0, vy: 0 }); G.state = 'play'; G.celebr = null;
+            c2d.globalAlpha = k; drawPlayer(sp, cx, floor, s * lerp(0.8, 1, k)); c2d.globalAlpha = 1;
+            c2d.fillStyle = '#fff'; c2d.font = `900 italic ${Math.round(H * 0.1)}px "Barlow Condensed", sans-serif`; c2d.globalAlpha = k; c2d.fillText(String(pl.o), cx - s * 1.5, H * 0.3); c2d.globalAlpha = 1;
+          }
+        } else if (t < REVEAL + SIGN) { // 2) the contract: press wall with the crest, a desk, the pen moving, flashes
+          phaseK = 'sign';
+          const u = t - REVEAL;
+          c2d.fillStyle = shadeHex(c1, -0.55); c2d.fillRect(0, 0, W, H);
+          if (crestImg.complete && crestImg.naturalWidth) { c2d.globalAlpha = 0.18; const z = H * 0.16; for (let y = 0; y < H * 0.75; y += z * 1.15) for (let x = (Math.floor(y / z) % 2) * z * 0.6; x < W; x += z * 1.2) c2d.drawImage(crestImg, x, y, z, z); c2d.globalAlpha = 1; }
+          Object.assign(sp, { dx: 0, dy: 1, vx: 0, vy: 0 }); G.state = 'play'; G.celebr = null;
+          drawPlayer(sp, cx, floor - s * 0.25, s * 0.95);
+          // desk in front, contract and pen
+          const dy = floor - s * 0.75; c2d.fillStyle = '#3b2a1c'; c2d.fillRect(W * 0.22, dy, W * 0.56, H - dy); c2d.fillStyle = '#5a412c'; c2d.fillRect(W * 0.22, dy, W * 0.56, H * 0.025);
+          c2d.fillStyle = c1; c2d.fillRect(W * 0.22, dy + H * 0.05, W * 0.56, H * 0.03);
+          const px = cx - s * 0.5, py = dy - s * 0.04; c2d.fillStyle = '#f5f1e6'; c2d.fillRect(px - s * 0.1, py - s * 0.02, s * 1.2, s * 0.05);
+          ink = Math.min(1, Math.max(0, (u - 0.6) / 1.6));
+          c2d.strokeStyle = '#1a2a7a'; c2d.lineWidth = 2; c2d.beginPath(); for (let i = 0; i <= 40 * ink; i++) { const x = px + i / 40 * s * 0.9, y = py + Math.sin(i * 1.3) * s * 0.012; i ? c2d.lineTo(x, y) : c2d.moveTo(x, y); } c2d.stroke();
+          const penX = px + ink * s * 0.9; c2d.strokeStyle = '#111'; c2d.lineWidth = 4; c2d.beginPath(); c2d.moveTo(penX, py - 2); c2d.lineTo(penX + s * 0.18, py - s * 0.22); c2d.stroke();
+          if (Math.random() < 0.25) flashes.push({ x: Math.random() * W, y: H * (0.55 + Math.random() * 0.4), a: 1 });
+          if (u > 2.4) { c2d.fillStyle = '#f6cf45'; c2d.font = `900 italic ${Math.round(H * 0.08)}px "Barlow Condensed", sans-serif`; c2d.textAlign = 'center'; c2d.globalAlpha = Math.min(1, (u - 2.4) * 3); c2d.fillText('CONTRATO ASSINADO', cx, H * 0.12); c2d.globalAlpha = 1; }
+        } else { // 3) the stadium: keepy-uppies, the ball kicked high, the crowd on its feet
+          phaseK = 'stadium';
+          const u = t - REVEAL - SIGN;
+          const sky = c2d.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#06101e'); sky.addColorStop(0.55, '#0b1c33'); sky.addColorStop(0.56, '#1f6b32'); sky.addColorStop(1, '#14451f'); c2d.fillStyle = sky; c2d.fillRect(0, 0, W, H);
+          for (let k = 0; k < 4; k++) { const lx = W * (0.1 + k * 0.27); const g = c2d.createRadialGradient(lx, H * 0.05, 2, lx, H * 0.05, W * 0.22); g.addColorStop(0, 'rgba(255,255,240,.5)'); g.addColorStop(1, 'rgba(255,255,240,0)'); c2d.fillStyle = g; c2d.fillRect(lx - W * 0.22, 0, W * 0.44, H * 0.4); }
+          c2d.fillStyle = shadeHex(c1, -0.6); c2d.fillRect(0, H * 0.08, W, H * 0.48);
+          const cheer = u > 4.2 ? 1 : 0.35;
+          for (const p of crowd) { const j = Math.max(0, Math.sin(t * (cheer > 0.5 ? 9 : 3) + p.ph)) * H * 0.008 * cheer * 2; c2d.fillStyle = p.c; c2d.fillRect(p.x, p.y - j, 5, 7); }
+          c2d.fillStyle = 'rgba(255,255,255,.08)'; for (let k = 0; k < 8; k++) c2d.fillRect(0, H * 0.56 + k * H * 0.06, W, H * 0.03);
+          c2d.strokeStyle = 'rgba(255,255,255,.5)'; c2d.lineWidth = 2; c2d.beginPath(); c2d.ellipse(cx, H * 0.82, W * 0.2, H * 0.06, 0, 0, Math.PI * 2); c2d.stroke();
+          // the ball: touches on the foot every ~0.5 s, then one big kick at ~4 s that goes out of the picture and comes back
+          const footY = floor - s * 0.22, br = s * 0.13;
+          if (!ballY) { ballY = footY; ballV = -s * 4.2; }
+          ballV += s * 13 * dt; ballY += ballV * dt;
+          if (ballY >= footY && ballV > 0) {
+            if (u < 4) { ballY = footY; ballV = -s * 4.2; sp.kickT = 0.25; touches++; }
+            else if (u < 4.6) { ballY = footY; ballV = -s * 14; sp.kickT = 0.25; }
+            else { ballY = footY; ballV = 0; }
+          }
+          const bx = cx + s * 0.32 + (u > 4 && u < 6.4 ? Math.sin(u * 2) * s * 0.05 : 0);
+          if (u > 4.3 && u < 6) { Object.assign(sp, { dx: 0, dy: 1 }); G.state = 'play'; G.celebr = null; }
+          if (u > 6) { G.state = 'goal'; G.celebr = G.celebr || { kind: 'sky', scorer: sp, t0: G.time - 0.4 }; } else { G.state = 'play'; G.celebr = null; }
+          Object.assign(sp, { dx: 0.2, dy: 1, vx: 0, vy: 0 });
+          drawPlayer(sp, cx, floor, s);
+          if (ballY > -br * 2) ball(bx, Math.min(ballY, footY), br);
+          if (u > 6 && Math.random() < 0.2) flashes.push({ x: Math.random() * W, y: H * (0.12 + Math.random() * 0.4), a: 1 });
+          c2d.fillStyle = '#fff'; c2d.textAlign = 'center'; c2d.font = `900 italic ${Math.round(H * 0.07)}px "Barlow Condensed", sans-serif`; if (u < 4.3) c2d.fillText(`${touches} ${touches === 1 ? 'embaixadinha' : 'embaixadinhas'}`, cx, H * 0.08 + H * 0.05); else if (u > 6) c2d.fillText('A TORCIDA FOI À LOUCURA!', cx, H * 0.13);
+        }
+        for (const f of flashes) { const g2 = c2d.createRadialGradient(f.x, f.y, 0, f.x, f.y, 24); g2.addColorStop(0, `rgba(255,255,255,${f.a})`); g2.addColorStop(1, 'rgba(255,255,255,0)'); c2d.fillStyle = g2; c2d.fillRect(f.x - 24, f.y - 24, 48, 48); f.a -= dt * 4; }
+        while (flashes.length && flashes[0].a <= 0) flashes.shift();
+        const vg = c2d.createRadialGradient(cx, H * 0.5, H * 0.35, cx, H * 0.5, W * 0.75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)'); c2d.fillStyle = vg; c2d.fillRect(0, 0, W, H);
+      } catch (e) { console.error('presentation frame', e); alive = false; }
+      put(o);
+      if (spec.onPhase) try { spec.onPhase(phaseK, t, total); } catch (e) { /* */ }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    return () => { alive = false; };
+  }
+
+  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, presentation, portrait, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }
@@ -21734,10 +21944,10 @@ function viewPlWizard() {
       <div class="field" style="margin-top:14px"><label>Posição</label><div class="row wrap" style="gap:6px">${PL_POS_ORDER.map((p) => `<button class="chip ${w.pos === p ? 'on' : ''}" data-a="plwSet" data-k="pos" data-v="${p}">${PL_POS_NAMES[p]}</button>`).join('')}</div></div>
       <div class="grid g3" style="margin-top:14px">
         <div class="field"><label>Pé preferido</label>${seg('foot', [['R', 'Direito'], ['L', 'Esquerdo']])}</div>
-        <div class="field"><label>Dificuldade</label>${seg('diff', [['facil', 'Fácil'], ['normal', 'Normal'], ['dificil', 'Difícil']])}</div>
+        <div class="field"><label>Dificuldade</label>${seg('diff', [['facil', 'Fácil'], ['normal', 'Normal'], ['dificil', 'Difícil'], ['lendario', 'Lendário'], ['pesadelo', 'Pesadelo']])}</div>
         <div class="field"><label>Ano de início</label>${seg('era', [[2016, '2016'], [2021, '2021'], [2026, '2026']])}</div>
       </div>
-      <p class="muted" style="font-size:13px;margin-top:10px">${w.diff === 'facil' ? 'Começa com cerca de 62 de overall e potencial 90.' : w.diff === 'dificil' ? 'Começa com cerca de 54 de overall e potencial 82: mais difícil chegar ao topo.' : 'Começa com cerca de 58 de overall e potencial 86.'} A idade escolhida aumenta o overall inicial.</p>
+      <p class="muted" style="font-size:13px;margin-top:10px">${(() => { const d = PL_DIFF[w.diff] || PL_DIFF.normal; return `Começa com cerca de ${d.o} de overall e potencial ${d.pot}${w.diff === 'lendario' ? ': só os muito dedicados chegam ao topo' : w.diff === 'pesadelo' ? ': chegar à seleção já é uma façanha' : w.diff === 'dificil' ? ': mais difícil chegar ao topo' : ''}.`; })()} A idade escolhida aumenta o overall inicial.</p>
       <div class="row" style="margin-top:18px"><button class="btn" data-a="plwBack">Voltar</button><button class="btn primary right" data-a="plwNext">Escolher o clube</button></div></div>`;
   }
   const groups = [...new Set(anyClubEntries().map((r) => r.grp))];

@@ -1,6 +1,6 @@
 // Ultra Manager: works offline once opened. The game files come from the cache at once and are refreshed in the
 // background, so a new version is used from the next time the game is opened.
-const CACHE = 'um-app-v96';
+const CACHE = 'um-app-v97';
 const CORE = ['./', './index.html', './app.js', './three.min.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './data/era2016.json', './data/era2021.json', './data/era2026.json', './data/store.json'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => Promise.all(CORE.map((u) => c.add(u).catch(() => null)))).then(() => self.skipWaiting())); });

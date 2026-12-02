@@ -1293,9 +1293,12 @@ button.logo-mark { cursor: pointer; padding: 0; background: transparent; color: 
 .debt-bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 8px; } .debt-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--win), #b6ff5a); }
 
 /* V91 awards night */
-.award-show { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: radial-gradient(80% 60% at 50% 30%, color-mix(in srgb, var(--ct-a) 40%, #000), #000 75%); animation: asIn .5s ease; }
+.award-show { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); background: radial-gradient(80% 60% at 50% 30%, color-mix(in srgb, var(--ct-a) 40%, #000), #000 75%); animation: asIn .5s ease; }
 @keyframes asIn { from { opacity: 0; } }
-.award-show .as-in { width: min(980px, 96vw); text-align: center; }
+.award-show .as-in { width: min(980px, 96vw, calc((100dvh - 330px) * 16 / 9)); min-width: min(96vw, 420px); text-align: center; }
+@supports not (height: 100dvh) { .award-show .as-in { width: min(980px, 96vw, calc((100vh - 330px) * 16 / 9)); } }
+.award-show .as-btns { position: sticky; bottom: 0; padding: 8px 0 4px; background: linear-gradient(transparent, rgba(0,0,0,.85) 40%); }
+.award-show .as-cap { min-height: 0 !important; }
 .award-show .as-ev { font-family: var(--f-display); font-weight: 900; font-style: italic; font-size: clamp(26px, 4vw, 44px); letter-spacing: .02em; color: var(--ct-acc); text-shadow: 0 4px 30px color-mix(in srgb, var(--ct-acc) 40%, transparent); }
 .award-show .as-sub { color: rgba(255,255,255,.65); font-size: 13px; letter-spacing: .25em; text-transform: uppercase; margin-top: 2px; }
 .award-show .as-cv { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 18px; margin-top: 14px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.9), 0 0 0 1px color-mix(in srgb, var(--ct-acc) 30%, transparent); background: #000; }
@@ -1722,6 +1725,20 @@ html[data-ui="arcade"] .hub-hero.themed { box-shadow: 8px 8px 0 #000; border: 2p
 .cp-fc-clubs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; font-size: 13px; } .cp-fc-clubs span { display: inline-flex; gap: 5px; align-items: center; } .cp-fc-clubs i { opacity: .5; font-style: normal; }
 
 @media (max-width: 860px) { .md-setup .opt-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .dr-slot { width: 21%; } }
+
+/* V97: title celebration fits short screens (iPad landscape) and scrolls if it must */
+.celebrate { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.celebrate canvas.title-scene { width: min(92vw, 620px, calc((100dvh - 300px) * 760 / 430)); border-radius: 16px; box-shadow: 0 30px 80px -30px #000; }
+
+/* V97 Copeiro trophy cabinet */
+.cp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.cp-tro { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 8px; border-radius: 12px; text-align: center; background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.01)); border: 1px solid rgba(255,255,255,.08); }
+.cp-tro.ind { background: linear-gradient(180deg, rgba(246,207,69,.12), rgba(255,255,255,.01)); border-color: rgba(246,207,69,.25); }
+.cp-tro-art { position: relative; height: 50px; display: grid; place-items: center; } .cp-tro-art svg, .cp-tro-art img { filter: drop-shadow(0 4px 6px rgba(0,0,0,.5)); }
+.cp-tro-art b { position: absolute; right: -14px; bottom: -2px; min-width: 24px; padding: 1px 5px; border-radius: 999px; background: #f6cf45; color: #1b1305; font-size: 12px; font-family: var(--f-display); }
+.cp-tro span { font-size: 11.5px; line-height: 1.2; }
+.cp-tmini { display: inline-flex; gap: 2px; flex-wrap: wrap; } .cp-tmini svg { vertical-align: middle; }
+.cp-fc-tro { margin-top: 14px; } .cp-fc-tro .cp-tro { background: rgba(0,0,0,.22); }
 </style>
 <div id="app" class="app"><div class="boot"><div class="boot-logo">ULTRA<span>MANAGER</span></div><div class="boot-sub">Carregando…</div></div></div>
 <div id="modals"></div>
