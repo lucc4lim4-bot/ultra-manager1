@@ -8523,7 +8523,7 @@ function secretTokenRoll(force) {
   if (!force && (S.presim || UIPREF.tokenFound || Math.random() >= 0.001)) return;
   UIPREF.tokenFound = Date.now(); saveUIPref();
   setTimeout(() => openModal(modalShell('🔑 Token secreto!', `<div class="tok"><div class="tok-coin">🔑</div><div class="disp tok-t">VOCÊ FOI GORDO O SUFICIENTE PARA ME ENCONTRAR.</div>
-    <p class="muted">Você achou o token raro (chance de 0,1% por dia de jogo). Ele libera o painel de admin:</p><div class="tok-code">${ADMIN_CODE}</div><p class="muted" style="font-size:12px">Use no menu ☰ → Admin (dinheiro, criar jogadores, Gigarrafa e ícones) ou em 🔐 Acesso.</p></div>`,
+    <p class="muted">Você achou o token raro (chance de 0,1% por dia de jogo). Ele mostra a chave de admin que vale agora:</p><div class="tok-code">${adminKey()}</div><p class="muted" style="font-size:12px;margin-top:6px">Vale até ${adminKeyUntil().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}; depois a chave muda.</p><p class="muted" style="font-size:12px">Use no menu ☰ → Admin (dinheiro, criar jogadores, Gigarrafa e ícones) ou em 🔐 Acesso.</p></div>`,
     `<button class="btn" data-a="closeModal">Fechar</button>${S && S.user ? '<button class="btn gold" data-a="adminOpen">Abrir o Admin</button>' : ''}`), { size: 'narrow' }), 400);
 }
 // ---------- the player's own music: uploaded files, kept on this device (IndexedDB), behind a code
@@ -8789,24 +8789,28 @@ act('accLogin', async () => {
 act('accLogout', () => { ACC_SESS = ''; try { sessionStorage.removeItem('um-sess'); } catch (e) { /* */ } UI.acc = null; UI.screen = 'start'; closeAllModals(); render(); });
 // the access admin (same code as the money admin): whitelist / blacklist, kept on this device and exportable to access.json
 act('accAdmin', () => {
-  UI.aad = UI.aad || { ok: false };
+  UI.aad = { ok: false }; // the key is asked every time the list is opened
   openModal(() => {
     const D = UI.aad;
-    if (!D.ok) return modalShell('🔐 Lista de acesso', `<p class="muted" style="margin:0 0 12px">Código do administrador.</p><input id="aad-code" class="input" type="password" style="width:100%"><div id="aad-msg" class="muted" style="margin-top:6px"></div>`,
+    if (!D.ok) return modalShell('🔐 Lista de acesso', `<p class="muted" style="margin:0 0 12px">Digite a chave de admin. Ela tem 6 números e muda a cada 4 horas.</p><input id="aad-code" class="input key-input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="width:100%"><div id="aad-msg" class="muted" style="margin-top:6px"></div>`,
       '<button class="btn" data-a="closeModal">Fechar</button><button class="btn primary" data-a="aadCheck">Entrar</button>');
     const R = accRules(), L = ACCESS_LOCAL, mode = L.mode || ACCESS.mode || 'open', DL = devLock();
     const json = JSON.stringify({ mode, allow: [...new Set([...(ACCESS.allow || []), ...(L.allow || [])])], deny: [...new Set([...(ACCESS.deny || []), ...(L.deny || [])])] }, null, 2);
     return modalShell('🔐 Lista de acesso', `${DL ? `<div class="aad-lock"><div class="grow"><b>Este aparelho está bloqueado.</b><div class="muted" style="font-size:13px">Alguém tentou entrar aqui como “${esc(DL.u || '?')}”, um nome da blacklist.</div></div><button class="btn" data-a="aadUnlock">Desbloquear este aparelho</button></div>` : ''}<div class="row wrap" style="gap:8px;align-items:center"><span class="muted">Quem pode entrar:</span>${[['open', 'Todos (menos a blacklist)'], ['whitelist', 'Só a whitelist']].map(([k, l]) => `<button class="btn sm ${mode === k ? 'primary' : ''}" data-a="aadMode" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="grid g2" style="gap:12px;margin-top:12px"><div><label class="muted up" style="font-size:11px">✅ Whitelist (um usuário ou e-mail por linha)</label><textarea id="aad-allow" class="input" rows="7" style="width:100%">${esc([...new Set([...(ACCESS.allow || []), ...(L.allow || [])])].join('\n'))}</textarea></div>
         <div><label class="muted up" style="font-size:11px">⛔ Blacklist (bloqueados)</label><textarea id="aad-deny" class="input" rows="7" style="width:100%">${esc([...new Set([...(ACCESS.deny || []), ...(L.deny || [])])].join('\n'))}</textarea></div></div>
-      <p class="muted" style="font-size:12px">Salvar aplica neste aparelho na hora. Para valer para <b>todo mundo</b>, copie o JSON e cole no arquivo <code>access.json</code> do repositório (botão “Editar no GitHub”). As contas ficam em cada aparelho; a lista vale para o nome de usuário e o e-mail.</p>
+      <div class="aad-gh"><div><b>Valer para todo mundo</b><p class="muted" style="margin:2px 0 8px;font-size:12.5px">“Salvar” vale só neste aparelho. “Publicar para todos” grava a lista no <code>access.json</code> do GitHub, e cada jogador recebe na próxima vez que abrir o jogo. Precisa de um token do GitHub, que fica guardado só neste aparelho.</p></div>
+        ${ghTok() ? `<div class="row wrap" style="gap:8px;align-items:center"><span class="chip">🔑 token salvo neste aparelho</span><button class="btn sm ghost" data-a="aadTokDel">Apagar token</button></div>`
+          : `<div class="row wrap" style="gap:8px"><input id="aad-tok" class="input grow" type="password" autocomplete="off" placeholder="Cole aqui o token (github_pat_…)"><button class="btn sm" data-a="aadTokSave">Guardar token</button></div>
+             <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12.5px">Como criar o token</summary><ol class="muted" style="font-size:12.5px;margin:6px 0 0;padding-left:18px"><li>No GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.</li><li>Repository access: só o repositório ultra-manager1.</li><li>Permissions → Contents: Read and write. Gere e cole aqui.</li></ol></details>`}</div>
+      <p class="muted" style="font-size:12px">As contas ficam em cada aparelho; a lista vale para o nome de usuário e o e-mail.</p>
       <details><summary class="muted" style="cursor:pointer">access.json atual</summary><pre class="aad-json">${esc(json)}</pre></details>
       <div class="muted" style="font-size:12px;margin-top:8px">Contas neste aparelho: ${ACC.list.map((a) => esc(a.u)).join(', ') || 'nenhuma'} · regras ativas: ${R.allow.length} liberados, ${R.deny.length} bloqueados</div>`,
-      `<button class="btn" data-a="closeModal">Fechar</button><button class="btn" data-a="aadCopy">📋 Copiar JSON</button><a class="btn" href="https://github.com/lucc4lim4-bot/ultra-manager1/edit/main/access.json" target="_blank" rel="noopener">Editar no GitHub</a><button class="btn primary" data-a="aadSave">Salvar</button>`);
+      `<button class="btn" data-a="closeModal">Fechar</button><button class="btn" data-a="aadCopy">📋 Copiar JSON</button><button class="btn" data-a="aadSave">Salvar neste aparelho</button><button class="btn primary" data-a="aadPublish" ${ghTok() ? '' : 'disabled title="Guarde um token do GitHub primeiro"'}>Publicar para todos</button>`);
   }, { size: 'wide' });
   setTimeout(() => { const i = $('#aad-code'); if (i) { i.focus(); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ACT.aadCheck(); }); } }, 40);
 });
-act('aadCheck', () => { if (($('#aad-code').value || '').trim() === ADMIN_CODE) { UI.aad.ok = true; refreshModal(); } else { const m = $('#aad-msg'); if (m) m.textContent = 'Código incorreto.'; } });
+act('aadCheck', () => { if (adminKeyOk($('#aad-code').value)) { UI.aad.ok = true; refreshModal(); } else { const m = $('#aad-msg'); if (m) m.textContent = 'Chave incorreta ou vencida. Ela muda a cada 4 horas.'; } });
 act('aadUnlock', () => { devLockClear(); UI.acc = null; toast('Aparelho desbloqueado.'); refreshModal(); render(); });
 act('aadMode', (el) => { ACCESS_LOCAL.mode = el.dataset.v; try { localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); } catch (e) { /* */ } refreshModal(); });
 act('aadSave', () => {
@@ -8817,6 +8821,30 @@ act('aadSave', () => {
   try { localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); localStorage.setItem('um-access', JSON.stringify(ACCESS)); } catch (e) { /* */ }
   toast('Lista de acesso salva neste aparelho.'); refreshModal();
   if (!accOK()) { ACC_SESS = ''; UI.screen = 'start'; render(); } // the admin modal stays open (to unlock the device, if needed)
+});
+// publishing the access list to access.json in the repo, with a token kept only on the admin's device
+const GH_ACCESS_API = 'https://api.github.com/repos/lucc4lim4-bot/ultra-manager1/contents/access.json';
+const ghTok = () => { try { return localStorage.getItem('um-gh-token') || ''; } catch (e) { return ''; } };
+act('aadTokSave', () => { const v = ($('#aad-tok').value || '').trim(); if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v)) { toast('Isso não parece um token do GitHub (começa com github_pat_ ou ghp_).', true); return; } try { localStorage.setItem('um-gh-token', v); } catch (e) { /* */ } toast('Token guardado neste aparelho.'); refreshModal(); });
+act('aadTokDel', () => { try { localStorage.removeItem('um-gh-token'); } catch (e) { /* */ } toast('Token apagado deste aparelho.'); refreshModal(); });
+act('aadPublish', async (el) => {
+  const lines = (id) => ($(id).value || '').split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  const body = { mode: ACCESS_LOCAL.mode || ACCESS.mode || 'open', allow: [...new Set(lines('#aad-allow'))], deny: [...new Set(lines('#aad-deny'))] };
+  const tok = ghTok(); if (!tok) return;
+  el.disabled = true; el.textContent = 'Publicando…';
+  const H = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' };
+  try {
+    const cur = await fetch(GH_ACCESS_API + '?ref=main&t=' + Date.now(), { headers: H, cache: 'no-store' });
+    if (cur.status === 401 || cur.status === 403) throw new Error('O GitHub recusou o token. Confira se ele tem acesso de escrita (Contents) ao ultra-manager1.');
+    const sha = cur.ok ? (await cur.json()).sha : undefined;
+    const content = btoa(unescape(encodeURIComponent(JSON.stringify(body, null, 2) + '\n')));
+    const r = await fetch(GH_ACCESS_API, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ message: 'Lista de acesso atualizada pelo app', content, sha, branch: 'main' }) });
+    if (!r.ok) throw new Error(r.status === 409 ? 'A lista mudou no GitHub enquanto você editava. Abra de novo e tente outra vez.' : `O GitHub respondeu com erro ${r.status}.`);
+    ACCESS = { mode: body.mode, allow: body.allow, deny: body.deny }; ACCESS_LOCAL.allow = []; ACCESS_LOCAL.deny = []; ACCESS_LOCAL.mode = '';
+    try { localStorage.setItem('um-access', JSON.stringify(ACCESS)); localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); } catch (e) { /* */ }
+    toast('Lista publicada: vale para todo mundo a partir da próxima vez que abrirem o jogo.');
+  } catch (e) { toast(e.message || 'Não deu para publicar (sem internet?).', true); }
+  refreshModal();
 });
 act('aadCopy', async () => {
   const L = ACCESS_LOCAL, j = JSON.stringify({ mode: L.mode || ACCESS.mode || 'open', allow: [...new Set([...(ACCESS.allow || []), ...(L.allow || [])])], deny: [...new Set([...(ACCESS.deny || []), ...(L.deny || [])])] }, null, 2);
@@ -8834,11 +8862,15 @@ const WCF = {
   BEL: ['Bélgica', ['#111111', '#fdda24', '#ef3340'], 1], COL: ['Colômbia', ['#fcd116', '#003893', '#ce1126'], 0], MAR: ['Marrocos', ['#c1272d', '#006233', '#c1272d'], 0],
   MEX: ['México', ['#006847', '#ffffff', '#ce1126'], 1], KOR: ['Coreia do Sul', ['#ffffff', '#cd2e3a', '#0047a0'], 0], JPN: ['Japão', ['#ffffff', '#bc002d', '#ffffff'], 0],
   SEN: ['Senegal', ['#00853f', '#fdef42', '#e31b23'], 1],
+  SWE: ['Suécia', ['#006aa7', '#fecc00', '#006aa7'], 0], POL: ['Polônia', ['#ffffff', '#dc143c'], 0], BUL: ['Bulgária', ['#ffffff', '#00966e', '#d62612'], 0],
+  ROU: ['Romênia', ['#002b7f', '#fcd116', '#ce1126'], 1], DEN: ['Dinamarca', ['#c8102e', '#ffffff', '#c8102e'], 0], NGA: ['Nigéria', ['#008751', '#ffffff', '#008751'], 1],
+  CMR: ['Camarões', ['#007a5e', '#ce1126', '#fcd116'], 1], URS: ['União Soviética', ['#cc0000'], 0], YUG: ['Iugoslávia', ['#0c4076', '#ffffff', '#c6363c'], 0],
+  TUR: ['Turquia', ['#e30a17'], 0], GHA: ['Gana', ['#ce1126', '#fcd116', '#006b3f'], 0],
 };
 function wcFlag(c, w = 22) {
   const f = WCF[c]; if (!f) return '';
   const [n, s, v] = f, h = Math.round(w * 0.68);
-  const bands = s.map((col, i) => v ? `<rect x="${i * 10}" y="0" width="10" height="21" fill="${col}"/>` : `<rect x="0" y="${i * 7}" width="30" height="7" fill="${col}"/>`).join('');
+  const bands = s.map((col, i) => v ? `<rect x="${i * 30 / s.length}" y="0" width="${30 / s.length + 0.3}" height="21" fill="${col}"/>` : `<rect x="0" y="${i * 21 / s.length}" width="30" height="${21 / s.length + 0.3}" fill="${col}"/>`).join('');
   return `<svg class="wcf" width="${w}" height="${h}" viewBox="0 0 30 21" aria-label="${esc(n)}"><clipPath id="wcf${c}"><rect width="30" height="21" rx="3"/></clipPath><g clip-path="url(#wcf${c})">${bands}</g></svg>`;
 }
 // squads: country, year, 'Name:POS:OVR' (positions: GOL LD ZAG LE VOL MC MEI PD PE ATA). Ratings are the game's own estimate.
@@ -8883,40 +8915,101 @@ const WC_SQUADS = [
   ['MAR', 2022, 'Bounou:GOL:85|Hakimi:LD:85|Aguerd:ZAG:80|Saïss:ZAG:80|Mazraoui:LE:80|Amrabat:VOL:83|Ounahi:MC:79|Amallah:MC:77|Ziyech:PD:82|Boufal:PE:78|En-Nesyri:ATA:79'],
   ['ENG', 2022, 'Pickford:GOL:82|Kyle Walker:LD:85|Stones:ZAG:84|Maguire:ZAG:81|Luke Shaw:LE:81|Declan Rice:VOL:85|Bellingham:MC:86|Henderson:MC:80|Saka:PD:85|Foden:PE:85|Harry Kane:ATA:89'],
   ['JPN', 2022, 'Gonda:GOL:76|Tomiyasu:LD:80|Maya Yoshida:ZAG:77|Itakura:ZAG:78|Nagatomo:LE:74|Endo:VOL:80|Morita:MC:77|Kamada:MEI:80|Doan:PD:79|Mitoma:PE:81|Kubo:PD:80|Daizen Maeda:ATA:75'],
+  ['BRA', 1950, 'Barbosa:GOL:82|Augusto:LD:78|Juvenal:ZAG:76|Bigode:LE:76|Bauer:VOL:82|Danilo Alvim:MC:84|Friaça:PD:80|Zizinho:MEI:92|Ademir:ATA:91|Jair:MEI:87|Chico:PE:80'],
+  ['GER', 1954, 'Turek:GOL:80|Posipal:ZAG:76|Liebrich:ZAG:76|Kohlmeyer:LE:74|Eckel:VOL:76|Mai:MC:75|Fritz Walter:MEI:88|Ottmar Walter:ATA:80|Morlock:ATA:82|Helmut Rahn:PD:86|Schäfer:PE:80'],
+  ['SWE', 1958, 'Svensson:GOL:78|Bergmark:LD:76|Gustavsson:ZAG:80|Axbom:LE:74|Parling:MC:76|Börjesson:MC:74|Liedholm:MC:87|Gren:MEI:84|Hamrin:PD:87|Simonsson:ATA:81|Skoglund:PE:85'],
+  ['FRA', 1958, 'Abbes:GOL:78|Kaelbel:ZAG:77|Jonquet:ZAG:82|Lerond:LE:75|Penverne:MC:79|Wisnieski:PD:80|Kopa:MEI:92|Piantoni:MEI:84|Just Fontaine:ATA:90|Vincent:PE:82'],
+  ['BRA', 1962, 'Gilmar:GOL:84|Djalma Santos:LD:85|Mauro Ramos:ZAG:81|Zózimo:ZAG:79|Nílton Santos:LE:86|Zito:VOL:82|Didi:MC:88|Garrincha:PD:94|Vavá:ATA:85|Amarildo:ATA:82|Zagallo:PE:82|Pelé:ATA:92'],
+  ['URS', 1966, 'Lev Yashin:GOL:92|Ponomarev:LD:76|Shesternev:ZAG:80|Khurtsilava:ZAG:78|Danilov:LE:76|Voronin:MC:82|Sabo:MC:78|Chislenko:PD:82|Banishevsky:ATA:79|Malofeyev:ATA:78|Porkujan:PE:79'],
+  ['ITA', 1970, 'Albertosi:GOL:82|Burgnich:LD:82|Rosato:ZAG:78|Cera:ZAG:77|Facchetti:LE:88|Bertini:VOL:78|De Sisti:MC:80|Mazzola:MEI:86|Rivera:MEI:89|Domenghini:PD:79|Boninsegna:ATA:82|Gigi Riva:ATA:89'],
+  ['GER', 1970, 'Sepp Maier:GOL:85|Berti Vogts:LD:82|Schnellinger:ZAG:82|Höttges:ZAG:78|Beckenbauer:MC:92|Overath:MEI:86|Grabowski:PD:82|Libuda:PD:80|Uwe Seeler:ATA:86|Gerd Müller:ATA:94|Löhr:PE:78'],
+  ['POL', 1974, 'Tomaszewski:GOL:85|Szymanowski:LD:78|Gorgoń:ZAG:80|Żmuda:ZAG:81|Musiał:LE:76|Kasperczak:MC:81|Maszczyk:MC:78|Deyna:MEI:89|Lato:PD:88|Szarmach:ATA:85|Gadocha:PE:84'],
+  ['NED', 1978, 'Jongbloed:GOL:74|Suurbier:LD:79|Krol:ZAG:86|Brandts:ZAG:76|Poortvliet:LE:74|Wim Jansen:VOL:79|Neeskens:MC:85|Arie Haan:MC:82|Willy van de Kerkhof:MC:79|René van de Kerkhof:PD:79|Johnny Rep:ATA:82|Rensenbrink:PE:87'],
+  ['FRA', 1986, 'Joël Bats:GOL:82|Amoros:LD:84|Battiston:ZAG:80|Bossis:ZAG:84|Tusseau:LE:76|Luis Fernández:VOL:83|Tigana:MC:86|Giresse:MC:86|Platini:MEI:93|Rocheteau:ATA:81|Stopyra:ATA:78|Papin:ATA:79'],
+  ['DEN', 1986, 'Troels Rasmussen:GOL:78|Busk:ZAG:76|Morten Olsen:ZAG:84|Ivan Nielsen:ZAG:76|Henrik Andersen:LE:75|Bertelsen:MC:78|Lerby:MC:84|Arnesen:MEI:83|Berggreen:PD:81|Michael Laudrup:MEI:90|Elkjær:ATA:88'],
+  ['MEX', 1986, 'Larios:GOL:76|Trejo:LD:74|Quirarte:ZAG:79|Félix Cruz:ZAG:74|Servín:LE:74|Javier Aguirre:MC:79|Carlos Muñoz:MC:77|Negrete:MEI:84|Tomás Boy:MEI:80|Luis Flores:ATA:78|Hugo Sánchez:ATA:89'],
+  ['ARG', 1990, 'Goycochea:GOL:80|Simón:ZAG:76|Ruggeri:ZAG:82|Serrizuela:ZAG:75|Olarticoechea:LE:75|Basualdo:MC:76|Troglio:MC:76|Burruchaga:MEI:81|Maradona:MEI:93|Caniggia:ATA:86|Dezotti:ATA:74'],
+  ['ENG', 1990, 'Shilton:GOL:84|Paul Parker:LD:77|Butcher:ZAG:80|Des Walker:ZAG:82|Mark Wright:ZAG:79|Stuart Pearce:LE:82|David Platt:MC:83|Gascoigne:MEI:89|Waddle:PD:84|John Barnes:PE:83|Lineker:ATA:88'],
+  ['CMR', 1990, "N'Kono:GOL:80|Tataw:LD:72|Massing:ZAG:74|Kundé:ZAG:75|Ebwellé:LE:71|Mbouh:MC:74|M'Fédé:MC:74|Makanaky:MC:76|Maboang:MEI:74|Omam-Biyik:ATA:81|Roger Milla:ATA:86"],
+  ['YUG', 1990, 'Ivković:GOL:82|Hadžibegić:ZAG:80|Spasić:ZAG:77|Jozić:ZAG:77|Katanec:MC:80|Prosinečki:MC:85|Sušić:MEI:85|Stojković:MEI:90|Savićević:MEI:87|Vujović:ATA:81|Pančev:ATA:84'],
+  ['ITA', 1994, 'Pagliuca:GOL:84|Mussi:LD:78|Baresi:ZAG:89|Costacurta:ZAG:85|Paolo Maldini:LE:92|Albertini:MC:84|Dino Baggio:MC:82|Berti:MC:80|Donadoni:PD:83|Roberto Baggio:MEI:93|Signori:ATA:84|Massaro:ATA:80'],
+  ['SWE', 1994, 'Ravelli:GOL:82|Roland Nilsson:LD:79|Patrik Andersson:ZAG:82|Björklund:ZAG:78|Ljung:LE:77|Thern:VOL:80|Schwarz:MC:82|Ingesson:MC:80|Brolin:PD:87|Kennet Andersson:ATA:83|Dahlin:ATA:84'],
+  ['BUL', 1994, 'Mihaylov:GOL:78|Kremenliev:LD:74|Hubchev:ZAG:76|Ivanov:ZAG:75|Tsvetanov:LE:75|Yankov:MC:78|Lechkov:MEI:85|Balakov:MEI:88|Sirakov:ATA:78|Kostadinov:ATA:84|Stoichkov:ATA:92'],
+  ['ROU', 1994, 'Stelea:GOL:78|Petrescu:LD:82|Prodan:ZAG:80|Belodedici:ZAG:83|Selymes:LE:77|Gică Popescu:VOL:85|Lupescu:MC:79|Munteanu:MC:78|Hagi:MEI:92|Dumitrescu:ATA:85|Răducioiu:ATA:84'],
+  ['COL', 1994, 'Óscar Córdoba:GOL:80|Herrera:LD:79|Perea:ZAG:78|Andrés Escobar:ZAG:79|Wilson Pérez:LE:76|Leonel Álvarez:VOL:80|Gabriel Gómez:VOL:78|Freddy Rincón:MC:86|Valderrama:MEI:90|Asprilla:ATA:88|Adolfo Valencia:ATA:80'],
+  ['NGA', 1994, 'Rufai:GOL:76|Eguavoen:LD:74|Uche Okechukwu:ZAG:77|Nwanu:ZAG:73|Emenalo:LE:72|Oliseh:VOL:79|Okocha:MEI:84|Finidi George:PD:82|Amunike:PE:82|Yekini:ATA:84|Amokachi:ATA:81'],
+  ['BRA', 1998, 'Taffarel:GOL:84|Cafu:LD:87|Aldair:ZAG:84|Júnior Baiano:ZAG:79|Roberto Carlos:LE:89|César Sampaio:VOL:81|Dunga:VOL:82|Leonardo:MEI:84|Rivaldo:MEI:89|Denílson:PE:80|Bebeto:ATA:83|Ronaldo:ATA:94'],
+  ['ARG', 1998, 'Roa:GOL:80|Zanetti:LD:85|Ayala:ZAG:84|Chamot:ZAG:80|Sensini:ZAG:80|Simeone:VOL:84|Almeyda:VOL:80|Verón:MC:87|Ortega:MEI:85|Claudio López:ATA:84|Crespo:ATA:85|Batistuta:ATA:90'],
+  ['NED', 1998, 'Van der Sar:GOL:87|Reiziger:LD:80|Stam:ZAG:87|Frank de Boer:ZAG:85|Numan:LE:79|Davids:VOL:86|Jonk:MC:79|Seedorf:MC:85|Cocu:MC:82|Ronald de Boer:MEI:82|Overmars:PE:86|Bergkamp:ATA:91|Kluivert:ATA:86'],
+  ['CRO', 1998, 'Ladić:GOL:78|Štimac:ZAG:80|Bilić:ZAG:81|Šimić:ZAG:77|Jarni:LE:81|Stanić:MC:78|Asanović:MC:81|Prosinečki:MEI:85|Boban:MEI:86|Vlaović:ATA:80|Šuker:ATA:89'],
+  ['GER', 2002, 'Oliver Kahn:GOL:92|Frings:LD:80|Linke:ZAG:78|Ramelow:ZAG:77|Metzelder:ZAG:78|Bode:LE:75|Hamann:VOL:82|Bernd Schneider:MC:80|Ballack:MEI:88|Neuville:ATA:79|Klose:ATA:84'],
+  ['TUR', 2002, 'Rüştü:GOL:85|Fatih Akyel:LD:76|Bülent Korkmaz:ZAG:82|Alpay:ZAG:80|Ergün Penbe:LE:77|Tugay:VOL:82|Emre Belözoğlu:MC:82|Ümit Davala:PD:79|Hasan Şaş:PE:84|İlhan Mansız:ATA:80|Hakan Şükür:ATA:85'],
+  ['GHA', 2010, 'Kingson:GOL:76|Paintsil:LD:77|John Mensah:ZAG:82|Vorsah:ZAG:74|Sarpei:LE:74|Annan:VOL:77|Kevin-Prince Boateng:MC:80|Kwadwo Asamoah:MC:80|André Ayew:PE:80|Asamoah Gyan:ATA:82'],
+  ['NED', 2014, 'Cillessen:GOL:78|Kuyt:LD:78|De Vrij:ZAG:80|Vlaar:ZAG:79|Martins Indi:ZAG:76|Daley Blind:LE:80|Nigel de Jong:VOL:79|Wijnaldum:MC:80|Sneijder:MEI:85|Robben:PD:90|Van Persie:ATA:86'],
+  ['CRO', 2022, 'Livaković:GOL:82|Juranović:LD:78|Gvardiol:ZAG:85|Lovren:ZAG:79|Borna Sosa:LE:77|Brozović:VOL:84|Kovačić:MC:85|Modrić:MEI:89|Perišić:PE:82|Kramarić:ATA:80|Petković:ATA:76'],
+  ['FRA', 2022, 'Lloris:GOL:85|Koundé:LD:84|Varane:ZAG:84|Upamecano:ZAG:82|Theo Hernández:LE:85|Tchouaméni:VOL:84|Rabiot:MC:82|Griezmann:MEI:88|Dembélé:PD:84|Mbappé:PE:92|Giroud:ATA:80'],
 ].map(([c, y, s], i) => ({ i, c, y, pl: s.split('|').map((x) => { const [n, p, o] = x.split(':'); return { n, p, o: +o }; }) }));
+// formations: slots and where each sits on the little pitch (x %, y %)
 const DR_FORMS = {
   '4-3-3': ['GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'MC', 'PD', 'ATA', 'PE'],
   '4-4-2': ['GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'PD', 'PE', 'ATA', 'ATA'],
   '4-2-3-1': ['GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'VOL', 'PD', 'MEI', 'PE', 'ATA'],
   '3-5-2': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'LD', 'VOL', 'MC', 'MEI', 'LE', 'ATA', 'ATA'],
+  '3-4-3': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'LD', 'MC', 'MC', 'LE', 'PD', 'ATA', 'PE'],
+  '5-3-2': ['GOL', 'LD', 'ZAG', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'MC', 'ATA', 'ATA'],
 };
-// where each slot sits on the little pitch (x %, y %), per formation
 const DR_XY = {
   '4-3-3': [[50, 90], [85, 70], [62, 74], [38, 74], [15, 70], [50, 56], [70, 46], [30, 46], [82, 22], [50, 14], [18, 22]],
   '4-4-2': [[50, 90], [85, 70], [62, 74], [38, 74], [15, 70], [40, 50], [60, 50], [86, 42], [14, 42], [62, 16], [38, 16]],
   '4-2-3-1': [[50, 90], [85, 70], [62, 74], [38, 74], [15, 70], [60, 58], [40, 58], [82, 34], [50, 36], [18, 34], [50, 14]],
   '3-5-2': [[50, 90], [72, 74], [50, 76], [28, 74], [88, 48], [50, 58], [68, 44], [32, 40], [12, 48], [62, 16], [38, 16]],
+  '3-4-3': [[50, 90], [72, 74], [50, 76], [28, 74], [88, 50], [62, 52], [38, 52], [12, 50], [80, 22], [50, 14], [20, 22]],
+  '5-3-2': [[50, 90], [90, 62], [70, 74], [50, 76], [30, 74], [10, 62], [50, 54], [70, 42], [30, 42], [62, 16], [38, 16]],
 };
 const DR_NEAR = { GOL: [], LD: ['LE', 'ZAG'], LE: ['LD', 'ZAG'], ZAG: ['VOL', 'LD', 'LE'], VOL: ['MC', 'ZAG'], MC: ['VOL', 'MEI'], MEI: ['MC', 'PD', 'PE', 'ATA'], PD: ['PE', 'MEI', 'ATA'], PE: ['PD', 'MEI', 'ATA'], ATA: ['PD', 'PE', 'MEI'] };
-function drFit(pp, slot) { // effective rating of a player in a slot
-  if (pp === slot) return 0;
-  if (pp === 'GOL' || slot === 'GOL') return -40;
-  const n = DR_NEAR[pp] || []; const k = n.indexOf(slot);
-  return k === 0 ? -3 : k > 0 ? -6 : -14;
-}
-const drPosPT = { GOL: 'Goleiro', LD: 'Lateral-dir.', LE: 'Lateral-esq.', ZAG: 'Zagueiro', VOL: 'Volante', MC: 'Meio-campo', MEI: 'Meia', PD: 'Ponta-dir.', PE: 'Ponta-esq.', ATA: 'Atacante' };
+function drFit(pp, slot) { if (pp === slot) return 0; if (pp === 'GOL' || slot === 'GOL') return -40; const k = (DR_NEAR[pp] || []).indexOf(slot); return k === 0 ? -3 : k > 0 ? -6 : -14; }
 const drSq = (i) => WC_SQUADS[i];
 const drLabel = (sq) => `${WCF[sq.c][0]} ${sq.y}`;
-act('openDraft', () => { UI.dr = { step: 'setup', form: '4-3-3', post: 'eq', mode: 'classic', slots: Array(11).fill(null), roll: null, pick: null, skips: 2, used: [] }; UI.screen = 'draft'; render(); });
+// World Cup winners, for the stars on each crest (titles won before that Cup)
+const WC_WIN = { 1930: 'URU', 1934: 'ITA', 1938: 'ITA', 1950: 'URU', 1954: 'GER', 1958: 'BRA', 1962: 'BRA', 1966: 'ENG', 1970: 'BRA', 1974: 'GER', 1978: 'ARG', 1982: 'ITA', 1986: 'ARG', 1990: 'GER', 1994: 'BRA', 1998: 'FRA', 2002: 'BRA', 2006: 'ITA', 2010: 'ESP', 2014: 'GER', 2018: 'FRA', 2022: 'ARG' };
+const wcStars = (c, y) => Object.entries(WC_WIN).filter(([yy, w]) => w === c && +yy < y).length;
+// the game's own national badge (not a federation crest): shield in the flag colours, code and title stars
+function wcCrest(c, y, size = 44) {
+  const f = WCF[c]; if (!f) return '';
+  const [n, s, v] = f, id = `wcc${c}${y || ''}${size}`, st = y ? wcStars(c, y) : 0;
+  const bands = s.map((col, i) => v ? `<rect x="${4 + i * (32 / s.length)}" y="8" width="${32 / s.length + 0.4}" height="34" fill="${col}"/>` : `<rect x="4" y="${8 + i * (34 / s.length)}" width="32" height="${34 / s.length + 0.4}" fill="${col}"/>`).join('');
+  const stars = st ? `<g fill="#f6cf45">${Array.from({ length: st }, (_, i) => { const x = 20 + (i - (st - 1) / 2) * 6.2; return `<path transform="translate(${x} 3.2) scale(.32)" d="M0-9 2.6-2.8 9.5-2.8 3.9 1.3 6-5.4 0 8.6-6-5.4-3.9 1.3-9.5-2.8-2.6-2.8Z" transform-origin="0 0"/>`; }).join('')}</g>` : '';
+  return `<svg class="wcc" width="${size}" height="${Math.round(size * 1.15)}" viewBox="0 0 40 46" aria-label="${esc(n)}${y ? ' ' + y : ''}"><defs><clipPath id="${id}"><path d="M4 8h32v17c0 10-8 15.5-16 19C12 40.5 4 35 4 25Z"/></clipPath></defs>
+    ${stars}<g clip-path="url(#${id})">${bands}<rect x="4" y="26" width="32" height="20" fill="rgba(0,0,0,.42)"/></g>
+    <path d="M4 8h32v17c0 10-8 15.5-16 19C12 40.5 4 35 4 25Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6"/>
+    <text x="20" y="37.5" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="800" font-size="9.5" fill="#fff">${c}</text></svg>`;
+}
+// seeded randomness for the daily challenge (everyone gets the same rolls and opponents that day)
+function drMul(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const drToday = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const drRnd = () => (UI.dr && UI.dr.rng ? UI.dr.rng() : Math.random());
+const drDailyRec = () => { try { return JSON.parse(localStorage.getItem('um-dr-daily') || 'null'); } catch (e) { return null; } };
+const DR_NATIONS = () => [...new Set(WC_SQUADS.map((s) => s.c))].filter((c) => WC_SQUADS.filter((s) => s.c === c).length >= 2).sort((x, y) => WCF[x][0].localeCompare(WCF[y][0]));
+act('openDraft', () => { UI.dr = { step: 'setup', form: '4-3-3', post: 'eq', mode: 'classic', nat: 'BRA' }; UI.screen = 'draft'; render(); });
 act('drBack', () => { UI.dr = null; UI.screen = 'start'; render(); });
 act('drSet', (el) => { UI.dr[el.dataset.k] = el.dataset.v; render(); });
-act('drStart', () => { const D = UI.dr; D.step = 'draft'; D.skips = D.mode === 'classic' ? 3 : 1; D.slots = Array(11).fill(null); D.used = []; D.roll = null; D.pick = null; render(); });
+act('drStart', () => {
+  const D = UI.dr;
+  if (D.mode === 'daily') { const r = drDailyRec(); if (r && r.d === drToday()) { toast('Você já jogou o desafio de hoje. Volte amanhã!', true); return; } }
+  Object.assign(D, { step: 'draft', slots: Array(11).fill(null), used: [], roll: null, pick: null, spin: 0, skips: D.mode === 'alm' ? 1 : D.mode === 'daily' ? 0 : 3, rng: D.mode === 'daily' ? drMul(parseInt(drToday().replace(/-/g, ''), 10) * 7919) : null, cup: null });
+  render();
+});
 function drRoll() {
-  const D = UI.dr, pool = WC_SQUADS.filter((s) => !D.used.includes(s.i) || D.used.length >= WC_SQUADS.length - 2);
-  const s = pool[Math.floor(Math.random() * pool.length)]; D.roll = s.i; D.used.push(s.i); D.pick = null; D.anim = Date.now();
+  const D = UI.dr;
+  let pool = WC_SQUADS.filter((s) => (D.mode !== 'nation' || s.c === D.nat));
+  if (D.mode !== 'nation') { const fresh = pool.filter((s) => !D.used.includes(s.i)); if (fresh.length > 3) pool = fresh; }
+  const s = pool[Math.floor(drRnd() * pool.length)]; D.roll = s.i; D.used.push(s.i); D.pick = null;
+  D.reel = Array.from({ length: 13 }, () => WC_SQUADS[Math.floor(Math.random() * WC_SQUADS.length)].i).concat(s.i);
+  D.spin = Date.now();
+  clearTimeout(D._spinT); D._spinT = setTimeout(() => { if (UI.dr === D) { D.spin = 0; render(); } }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1250);
 }
-act('drRoll', () => { drRoll(); render(); });
-act('drSkip', () => { const D = UI.dr; if (D.skips <= 0) return; D.skips--; drRoll(); render(); });
+act('drRoll', () => { if (UI.dr.spin) return; drRoll(); render(); });
+act('drSkip', () => { const D = UI.dr; if (D.skips <= 0 || D.spin) return; D.skips--; drRoll(); render(); });
 act('drPick', (el) => { const D = UI.dr; D.pick = +el.dataset.k; render(); if (innerWidth < 860) setTimeout(() => { const p = document.querySelector('.dr-pitch'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 30); });
 act('drPlace', (el) => {
   const D = UI.dr, k = +el.dataset.slot; if (D.pick == null || D.roll == null || D.slots[k]) return;
@@ -8927,95 +9020,122 @@ act('drPlace', (el) => {
   render();
 });
 function drTeamPower(slots, form) {
-  const pos = DR_FORMS[form];
-  const eff = slots.map((s, i) => s ? s.o + drFit(s.p, pos[i]) : 50);
-  const isDef = (p) => ['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p), isAtt = (p) => ['MEI', 'PD', 'PE', 'ATA', 'MC'].includes(p);
-  const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
-  const def = avg(eff.filter((v, i) => isDef(pos[i]))), att = avg(eff.filter((v, i) => isAtt(pos[i]))), all = avg(eff);
-  return { att, def, all, eff };
+  const pos = DR_FORMS[form], eff = slots.map((s, i) => (s ? s.o + drFit(s.p, pos[i]) : 50));
+  const isDef = (p) => ['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p), avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  return { att: avg(eff.filter((v, i) => !isDef(pos[i]))), def: avg(eff.filter((v, i) => isDef(pos[i]))), all: avg(eff), eff };
 }
 function drOppPower(sq) {
   const pl = sq.pl.slice().sort((a, b) => b.o - a.o).slice(0, 11), avg = (a) => a.reduce((x, y) => x + y.o, 0) / Math.max(1, a.length);
   const d = pl.filter((p) => ['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p.p)), a = pl.filter((p) => !['GOL', 'LD', 'LE', 'ZAG', 'VOL'].includes(p.p));
   return { att: avg(a.length ? a : pl), def: avg(d.length ? d : pl), all: avg(pl) };
 }
-function drPois(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L && k < 12); return k - 1; }
-function drMatch(A, B, postA, ko) {
-  const pa = postA === 'of' ? [1.15, 1.12] : postA === 'df' ? [0.88, 0.85] : [1, 1];
-  const la = 1.25 * Math.exp((A.att - B.def) / 18 + (A.all - B.all) / 18) * pa[0], lb = 1.25 * Math.exp((B.att - A.def) / 18 + (B.all - A.all) / 18) * pa[1];
-  let ga = drPois(la), gb = drPois(lb), pens = null;
-  if (ko && ga === gb) { ga += drPois(la * 0.3); gb += drPois(lb * 0.3); if (ga === gb) { let pa2 = 0, pb2 = 0; for (let i = 0; i < 5; i++) { pa2 += Math.random() < 0.76 ? 1 : 0; pb2 += Math.random() < 0.76 ? 1 : 0; } while (pa2 === pb2) { pa2 += Math.random() < 0.7 ? 1 : 0; pb2 += Math.random() < 0.7 ? 1 : 0; } pens = [pa2, pb2]; } }
-  return { ga, gb, pens };
+function drPois(l) { const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *= drRnd(); } while (p > L && k < 12); return k - 1; }
+const DR_GW = { ATA: 5, PD: 3.4, PE: 3.4, MEI: 3, MC: 1.5, VOL: 0.7, LD: 0.55, LE: 0.55, ZAG: 0.5, GOL: 0.01 };
+function drScorer(list) { // list: [{n, p, o}] weighted by position and quality
+  const w = list.map((x) => (DR_GW[x.p] || 1) * Math.pow(x.o / 80, 4)), t = w.reduce((a, b) => a + b, 0); let r = drRnd() * t;
+  for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i].n; } return list[0].n;
+}
+function drMatch(D, oppI, ko) {
+  const me = drTeamPower(D.slots, D.form), opp = drSq(oppI), B = drOppPower(opp);
+  const pa = D.post === 'of' ? [1.18, 1.15] : D.post === 'df' ? [0.86, 0.82] : [1, 1];
+  const la = 1.25 * Math.exp((me.att - B.def) / 18 + (me.all - B.all) / 18) * pa[0], lb = 1.25 * Math.exp((B.att - me.def) / 18 + (B.all - me.all) / 18) * pa[1];
+  let ga = drPois(la), gb = drPois(lb), et = false, pens = null;
+  if (ko && ga === gb) { et = true; ga += drPois(la * 0.3); gb += drPois(lb * 0.3); }
+  if (ko && ga === gb) { let x = 0, y = 0; for (let i = 0; i < 5; i++) { x += drRnd() < 0.76 ? 1 : 0; y += drRnd() < 0.76 ? 1 : 0; } while (x === y) { x += drRnd() < 0.7 ? 1 : 0; y += drRnd() < 0.7 ? 1 : 0; } pens = [x, y]; }
+  const mine = D.slots.map((s) => ({ n: s.n, p: s.p, o: s.o })), theirs = opp.pl.slice().sort((a, b) => b.o - a.o).slice(0, 11);
+  const ev = [];
+  const maxM = et ? 120 : 90;
+  for (let i = 0; i < ga; i++) ev.push({ m: 1 + Math.floor(drRnd() * (i < ga - (et ? drPois(0.2) : 0) ? 90 : maxM)), me: 1, n: drScorer(mine) });
+  for (let i = 0; i < gb; i++) ev.push({ m: 1 + Math.floor(drRnd() * maxM), me: 0, n: drScorer(theirs) });
+  ev.sort((x, y) => x.m - y.m);
+  return { opp: oppI, ga, gb, et, pens, ev, won: pens ? pens[0] > pens[1] : ga > gb };
 }
 function drBuildCup() {
-  const D = UI.dr, pool = WC_SQUADS.map((s) => s.i).sort(() => Math.random() - 0.5);
-  D.cup = { grp: pool.slice(0, 3), ko: pool.slice(3, 7), games: [], stage: 0, out: false, champ: false, table: null };
+  const D = UI.dr, mineSq = new Set(D.slots.map((s) => s.c + s.y));
+  const pool = WC_SQUADS.filter((s) => !mineSq.has(s.c + s.y)).map((s) => s.i);
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(drRnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  D.cup = { opps: pool.slice(0, 7), games: [], stage: 0, out: false, champ: false, table: null, grp: pool.slice(0, 3) };
 }
 const DR_STAGES = ['1ª rodada', '2ª rodada', '3ª rodada', 'Oitavas de final', 'Quartas de final', 'Semifinal', 'Final'];
-act('drPlay', () => {
+function drPlayOne() {
   const D = UI.dr, C = D.cup; if (!C || C.out || C.champ) return;
-  const me = drTeamPower(D.slots, D.form), st = C.stage;
-  if (st < 3) {
-    const opp = drSq(C.grp[st]), r = drMatch(me, drOppPower(opp), D.post, false); C.games.push({ st, opp: opp.i, ...r });
-    if (st === 2) { // group table: the three other teams also play each other
-      const T = [{ k: 'me', pts: 0, gd: 0, gf: 0 }, ...C.grp.map((i) => ({ k: i, pts: 0, gd: 0, gf: 0 }))];
-      const add = (a, b, ga, gb) => { a.gf += ga; b.gf += gb; a.gd += ga - gb; b.gd += gb - ga; if (ga > gb) a.pts += 3; else if (gb > ga) b.pts += 3; else { a.pts++; b.pts++; } };
-      C.games.forEach((g) => add(T[0], T.find((x) => x.k === g.opp), g.ga, g.gb));
-      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) { const r2 = drMatch(drOppPower(drSq(C.grp[i])), drOppPower(drSq(C.grp[j])), 'eq', false); add(T[i + 1], T[j + 1], r2.ga, r2.gb); }
-      T.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || (a.k === 'me' ? -1 : 1) * 0);
-      C.table = T; const pos = T.findIndex((x) => x.k === 'me'); if (pos > 1) C.out = true;
-    }
-  } else {
-    const opp = drSq(C.ko[st - 3]), r = drMatch(me, drOppPower(opp), D.post, true); C.games.push({ st, opp: opp.i, ...r });
-    const won = r.pens ? r.pens[0] > r.pens[1] : r.ga > r.gb;
-    if (!won) C.out = true; else if (st === 6) C.champ = true;
-  }
-  C.stage++;
-  render();
-});
-act('drAgain', () => { const D = UI.dr; UI.dr = { step: 'setup', form: D.form, post: D.post, mode: D.mode, slots: Array(11).fill(null), roll: null, pick: null, skips: 2, used: [] }; render(); });
-act('drReplay', () => { drBuildCup(); render(); });
+  const st = C.stage, g = drMatch(D, C.opps[st], st >= 3); g.st = st; C.games.push(g);
+  if (st === 2) { // group table: the other three also play each other
+    const T = [{ k: 'me', pts: 0, gd: 0, gf: 0 }, ...C.grp.map((i) => ({ k: i, pts: 0, gd: 0, gf: 0 }))];
+    const add = (a, b, x, y) => { a.gf += x; b.gf += y; a.gd += x - y; b.gd += y - x; if (x > y) a.pts += 3; else if (y > x) b.pts += 3; else { a.pts++; b.pts++; } };
+    C.games.forEach((q) => add(T[0], T.find((x) => x.k === q.opp), q.ga, q.gb));
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) { const A = drOppPower(drSq(C.grp[i])), B = drOppPower(drSq(C.grp[j])); add(T[i + 1], T[j + 1], drPois(1.25 * Math.exp((A.att - B.def) / 18)), drPois(1.25 * Math.exp((B.att - A.def) / 18))); }
+    T.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf);
+    C.table = T; if (T.findIndex((x) => x.k === 'me') > 1) C.out = true;
+  } else if (st >= 3) { if (!g.won) C.out = true; else if (st === 6) C.champ = true; }
+  C.stage++; C.fresh = C.games.length - 1;
+  if (C.out || C.champ) drFinish();
+}
+function drFinish() {
+  const D = UI.dr, C = D.cup, gs = C.games;
+  C.perfect = C.champ && gs.every((g) => g.won && !g.pens) && gs.reduce((a, g) => a + g.gb, 0) === 0;
+  if (D.mode === 'daily') { try { localStorage.setItem('um-dr-daily', JSON.stringify({ d: drToday(), champ: C.champ, perfect: C.perfect, stage: C.stage, gf: gs.reduce((a, g) => a + g.ga, 0), gc: gs.reduce((a, g) => a + g.gb, 0) })); } catch (e) { /* */ } }
+}
+act('drPlay', () => { drPlayOne(); render(); });
+act('drPlayAll', () => { for (let i = 0; i < 7; i++) drPlayOne(); render(); });
+act('drAgain', () => { const D = UI.dr; UI.dr = { step: 'setup', form: D.form, post: D.post, mode: D.mode === 'daily' ? 'classic' : D.mode, nat: D.nat }; render(); });
+act('drReplay', () => { if (UI.dr.mode === 'daily') return; drBuildCup(); render(); });
+function drCard(p, sq, k, classic, extra = '') {
+  const legend = p.o >= 90;
+  return `<button class="dr-card ${legend ? 'leg' : ''} ${extra}" data-a="drPick" data-k="${k}"><span class="dr-cpos">${p.p}</span>${legend ? '<span class="dr-seal" title="Lenda">★</span>' : ''}
+    <b class="dr-cname">${esc(p.n)}</b>${classic ? `<span class="dr-co">${p.o}</span>` : '<span class="dr-co hid">?</span>'}</button>`;
+}
 function viewDraft() {
-  const D = UI.dr, classic = D.mode === 'classic';
-  const top = `<div class="md-top"><button class="btn" data-a="drBack">‹ Menu</button><div class="md-title"><span class="ic">🎲</span>Draft das Copas</div><span class="grow"></span>${D.step !== 'setup' ? `<span class="chip">${D.form} · ${({ df: 'Defensivo', eq: 'Equilibrado', of: 'Ofensivo' })[D.post]} · ${classic ? 'Clássico' : 'Almanaque'}</span>` : ''}</div>`;
+  const D = UI.dr, classic = D.mode !== 'alm';
+  const modeName = { classic: 'Clássico', alm: 'Almanaque', nation: 'Uma seleção', daily: 'Desafio do dia' }[D.mode];
+  const top = `<div class="md-top"><button class="btn" data-a="drBack">‹ Menu</button><div class="md-title"><span class="ic">🎲</span>Draft das Copas</div><span class="grow"></span>${D.step !== 'setup' ? `<span class="chip">${D.form} · ${({ df: 'Defensivo', eq: 'Equilibrado', of: 'Ofensivo' })[D.post]} · ${modeName}${D.mode === 'nation' ? ` (${esc(WCF[D.nat][0])})` : ''}</span>` : ''}</div>`;
   if (D.step === 'setup') {
     const seg = (k, opts) => `<div class="opt-list">${opts.map(([v, l, s]) => `<button class="opt ${D[k] === v ? 'on' : ''}" data-a="drSet" data-k="${k}" data-v="${v}" aria-pressed="${D[k] === v}"><b>${l}</b>${s ? `<small>${s}</small>` : ''}</button>`).join('')}</div>`;
-    return `<div class="page md-page">${top}<div class="panel md-hero"><h2 class="disp" style="margin:0">Monte uma seleção com craques de várias Copas e tente ser campeão</h2>
-      <p class="muted">A cada rodada o dado sorteia uma seleção histórica (${WC_SQUADS.length} elencos, de 1950 a 2022). Você escolhe <b>um</b> jogador dela e uma posição livre no seu time. Com 11 escalados, sua seleção joga a Copa: 3 jogos de grupo e 4 de mata-mata.</p></div>
-      <div class="md-setup"><div class="panel"><h3>Esquema</h3>${seg('form', [['4-3-3', '4-3-3', 'Três atacantes'], ['4-4-2', '4-4-2', 'Dois centroavantes'], ['4-2-3-1', '4-2-3-1', 'Um meia de criação'], ['3-5-2', '3-5-2', 'Três zagueiros']])}</div>
-        <div class="panel"><h3>Postura</h3>${seg('post', [['df', 'Defensiva', 'Sofre e marca menos'], ['eq', 'Equilibrada', 'Sem ajuste'], ['of', 'Ofensiva', 'Marca e sofre mais']])}</div>
-        <div class="panel"><h3>Dificuldade</h3>${seg('mode', [['classic', 'Clássico', 'Mostra o overall, 3 pulos'], ['alm', 'Almanaque', 'Sem overall, 1 pulo']])}</div></div>
-      <div class="md-cta"><button class="btn gold lg" data-a="drStart">🎲 Começar o draft</button></div></div>`;
+    const daily = drDailyRec(), played = daily && daily.d === drToday();
+    const years = WC_SQUADS.map((s) => s.y);
+    return `<div class="page md-page">${top}<div class="dr-hero"><div class="dr-hero-t"><h2>Role o dado, monte sua seleção dos sonhos e feche o 7 a 0</h2>
+        <p>Cada rolagem sorteia uma seleção de uma Copa (${WC_SQUADS.length} elencos, de ${Math.min(...years)} a ${Math.max(...years)}). Escolha um jogador dela e encaixe no seu esquema. Com os 11 escalados, sua seleção joga 7 partidas: 3 de grupo e 4 de mata-mata. Ganhar todas sem sofrer gol é o 7 a 0.</p></div>
+        <div class="dr-hero-c" aria-hidden="true">${['BRA', 'ARG', 'GER', 'ITA', 'FRA', 'ESP'].map((c, i) => `<span style="--i:${i}">${wcCrest(c, 2026, 46)}</span>`).join('')}</div></div>
+      <div class="md-setup four"><div class="panel"><h3>Modo</h3>${seg('mode', [['classic', 'Clássico', 'Mostra o overall · 3 pulos'], ['alm', 'Almanaque', 'Sem overall · 1 pulo'], ['nation', 'Uma seleção', 'Todas as rolagens de um país'], ['daily', 'Desafio do dia', played ? `Já jogado hoje: ${daily.perfect ? '7 a 0!' : daily.champ ? 'campeão' : 'eliminado'}` : 'Mesmos sorteios para todos · 1 tentativa']])}
+          ${D.mode === 'nation' ? `<label class="dr-natsel">País<select class="input" data-a="drNat">${DR_NATIONS().map((c) => `<option value="${c}" ${D.nat === c ? 'selected' : ''}>${esc(WCF[c][0])} (${WC_SQUADS.filter((s) => s.c === c).length} Copas)</option>`).join('')}</select></label>` : ''}</div>
+        <div class="panel"><h3>Esquema</h3>${seg('form', Object.keys(DR_FORMS).map((f) => [f, f]))}</div>
+        <div class="panel"><h3>Estilo</h3>${seg('post', [['of', 'Ofensivo', 'Marca e sofre mais'], ['eq', 'Equilibrado', 'Sem ajuste'], ['df', 'Defensivo', 'Sofre e marca menos']])}</div></div>
+      <div class="md-cta"><button class="btn gold lg" data-a="drStart" ${D.mode === 'daily' && played ? 'disabled' : ''}>🎲 Começar o draft</button></div></div>`;
   }
   const pos = DR_FORMS[D.form], xy = DR_XY[D.form], P = drTeamPower(D.slots, D.form);
-  const pickP = D.roll != null && D.pick != null ? drSq(D.roll).pl[D.pick] : null;
+  const pickP = D.roll != null && D.pick != null && !D.spin ? drSq(D.roll).pl[D.pick] : null;
   const pitch = `<div class="dr-pitch">${pos.map((sp, i) => { const s = D.slots[i], fit = pickP && !s ? drFit(pickP.p, sp) : null;
-    return `<button class="dr-slot ${s ? 'on' : ''} ${fit != null ? (fit === 0 ? 'ok' : fit > -7 ? 'meh' : 'bad') : ''}" style="left:${xy[i][0]}%;top:${xy[i][1]}%" data-a="drPlace" data-slot="${i}" ${s || !pickP ? 'disabled' : ''}>
-      <span class="dr-pos">${sp}</span>${s ? `<b>${esc(s.n)}</b><small>${wcFlag(s.c, 14)} ${s.y}${classic || D.step !== 'draft' ? `<em>${s.o + drFit(s.p, sp)}</em>` : ''}</small>` : fit != null ? `<small>${fit === 0 ? (classic ? `ideal · ${pickP.o}` : 'ideal') : fit > -7 ? (classic ? `improviso · ${pickP.o + fit}` : 'improviso') : 'fora'}</small>` : ''}</button>`; }).join('')}</div>`;
+    return `<button class="dr-slot ${s ? 'on' : ''} ${s && s.o >= 90 ? 'leg' : ''} ${fit != null ? (fit === 0 ? 'ok' : fit > -7 ? 'meh' : 'bad') : ''}" style="left:${xy[i][0]}%;top:${xy[i][1]}%" data-a="drPlace" data-slot="${i}" ${s || !pickP ? 'disabled' : ''}>
+      <span class="dr-pos">${sp}</span>${s ? `${wcCrest(s.c, s.y, 16)}<b>${esc(s.n)}</b><small>${s.y}${classic || D.step !== 'draft' ? `<em>${s.o + drFit(s.p, sp)}</em>` : ''}</small>` : fit != null ? `<small>${fit === 0 ? (classic ? `ideal · ${pickP.o}` : 'ideal') : fit > -7 ? (classic ? `improviso · ${pickP.o + fit}` : 'improviso') : 'fora'}</small>` : ''}</button>`; }).join('')}</div>`;
   let side = '';
   if (D.step === 'draft') {
-    const left = D.slots.filter((s) => !s).length;
-    if (D.roll == null) side = `<div class="panel dr-dice"><div class="dr-die">🎲</div><p class="muted">${11 - left} de 11 escalados</p><button class="btn gold lg" data-a="drRoll">Rolar o dado</button></div>`;
+    const done = D.slots.filter(Boolean).length;
+    if (D.roll == null) side = `<div class="panel dr-dice"><div class="dr-die">🎲</div><p class="muted">${done} de 11 escalados</p><button class="btn gold lg" data-a="drRoll">Rolar o dado</button></div>`;
+    else if (D.spin) side = `<div class="panel dr-spin"><div class="dr-reel"><div class="dr-reel-in" style="--n:${D.reel.length - 1}">${D.reel.map((i) => { const s = drSq(i); return `<div class="dr-reel-i">${wcCrest(s.c, s.y, 38)}<b>${esc(WCF[s.c][0])}</b><span>${s.y}</span></div>`; }).join('')}</div></div><p class="muted" style="text-align:center;margin:8px 0 0">Sorteando…</p></div>`;
     else {
       const sq = drSq(D.roll), taken = new Set(D.slots.filter(Boolean).map((s) => s.n + s.y));
-      side = `<div class="panel dr-roll"><div class="dr-sq">${wcFlag(sq.c, 44)}<div><div class="disp" style="font-size:26px;font-weight:900">${esc(WCF[sq.c][0])}</div><div class="muted">Copa de ${sq.y}</div></div><span class="grow"></span>${D.skips > 0 ? `<button class="btn sm" data-a="drSkip">↻ Pular (${D.skips})</button>` : ''}</div>
-        <p class="muted" style="font-size:13px;margin:8px 0">${D.pick == null ? 'Escolha um jogador deste elenco.' : 'Agora toque numa posição livre no campo (verde = posição dele).'}</p>
-        <div class="col" style="gap:6px">${sq.pl.map((p, k) => { const dis = taken.has(p.n + sq.y) || !pos.some((sp, i) => !D.slots[i] && drFit(p.p, sp) > -20);
-          return `<button class="dr-pl ${D.pick === k ? 'sel' : ''}" data-a="drPick" data-k="${k}" ${dis ? 'disabled' : ''}><span class="dr-pp">${p.p}</span><span class="grow">${esc(p.n)}</span>${classic ? `<b class="dr-o">${p.o}</b>` : ''}</button>`; }).join('')}</div></div>`;
+      side = `<div class="panel dr-roll"><div class="dr-sq">${wcCrest(sq.c, sq.y, 52)}<div><div class="dr-sqn">${esc(WCF[sq.c][0])}</div><div class="muted">Copa do Mundo de ${sq.y}${WC_WIN[sq.y] === sq.c ? ' · campeã' : ''}</div></div><span class="grow"></span>${D.skips > 0 ? `<button class="btn sm" data-a="drSkip">↻ Rolar de novo (${D.skips})</button>` : ''}</div>
+        <p class="muted" style="font-size:13px;margin:10px 0">${D.pick == null ? 'Escolha um jogador desta seleção.' : 'Agora toque numa posição livre no campo: verde é a posição dele.'}</p>
+        <div class="dr-cards">${sq.pl.map((p, k) => { const dis = taken.has(p.n + sq.y) || !pos.some((sp, i) => !D.slots[i] && drFit(p.p, sp) > -20); return drCard(p, sq, k, classic, `${D.pick === k ? 'sel' : ''} ${dis ? 'dis' : ''}`).replace('<button', dis ? '<button disabled' : '<button'); }).join('')}</div></div>`;
     }
   } else {
-    const C = D.cup, me = P;
-    const gl = (g) => { const o = drSq(g.opp), w = g.pens ? g.pens[0] > g.pens[1] : g.ga > g.gb, d = !g.pens && g.ga === g.gb;
-      return `<div class="dr-game ${w ? 'w' : d ? 'd' : 'l'}"><span class="muted" style="width:110px">${DR_STAGES[g.st]}</span><b>Seu time ${g.ga} × ${g.gb}</b><span>${wcFlag(o.c, 16)} ${esc(drLabel(o))}</span>${g.pens ? `<span class="chip">pên. ${g.pens[0]}–${g.pens[1]}</span>` : ''}</div>`; };
-    const next = !C.out && !C.champ ? (C.stage < 3 ? drSq(C.grp[C.stage]) : drSq(C.ko[C.stage - 3])) : null;
-    side = `<div class="panel"><h3>Sua Copa <span class="sub">força ${me.all.toFixed(1)} · ataque ${me.att.toFixed(1)} · defesa ${me.def.toFixed(1)}</span></h3>
-      <div class="col" style="gap:6px">${C.games.map(gl).join('') || '<div class="muted">A Copa vai começar.</div>'}</div>
-      ${C.table && C.stage === 3 ? `<div class="dr-table">${C.table.map((r, i) => `<div class="${r.k === 'me' ? 'me' : ''}"><span>${i + 1}º</span><span class="grow">${r.k === 'me' ? 'Seu time' : `${wcFlag(drSq(r.k).c, 14)} ${esc(drLabel(drSq(r.k)))}`}</span><b>${r.pts} pts</b><span class="muted">${r.gd > 0 ? '+' : ''}${r.gd}</span></div>`).join('')}</div>` : ''}
-      ${C.champ ? `<div class="dr-end champ">🏆 CAMPEÃO DO MUNDO!</div>` : C.out ? `<div class="dr-end">Eliminado ${C.stage <= 3 ? 'na fase de grupos' : `— ${DR_STAGES[C.stage - 1].toLowerCase()}`}.</div>` : ''}
-      <div class="row wrap" style="gap:8px;margin-top:12px">${next ? `<button class="btn gold lg grow" data-a="drPlay">▶ ${DR_STAGES[C.stage]}: ${wcFlag(next.c, 16)} ${esc(drLabel(next))}</button>` : `<button class="btn" data-a="drReplay">Jogar outra Copa com este time</button><button class="btn primary" data-a="drAgain">Novo draft</button>`}</div></div>`;
+    const C = D.cup, gf = C.games.reduce((a, g) => a + g.ga, 0), gc = C.games.reduce((a, g) => a + g.gb, 0);
+    const scorers = {}; C.games.forEach((g) => g.ev.filter((e) => e.me).forEach((e) => { scorers[e.n] = (scorers[e.n] || 0) + 1; }));
+    const top3 = Object.entries(scorers).sort((x, y) => y[1] - x[1]).slice(0, 3);
+    const gl = (g, i) => { const o = drSq(g.opp), d = !g.pens && g.ga === g.gb;
+      return `<div class="dr-game ${g.won ? 'w' : d ? 'd' : 'l'} ${i === C.fresh ? 'fresh' : ''}"><div class="dr-gh"><span class="dr-gst">${DR_STAGES[g.st]}</span><span class="dr-gsc"><b>${g.ga}</b><i>×</i><b>${g.gb}</b></span><span class="dr-gop">${wcCrest(o.c, o.y, 22)} ${esc(drLabel(o))}</span>${g.pens ? `<span class="chip">pên. ${g.pens[0]}–${g.pens[1]}</span>` : g.et ? '<span class="chip">prorr.</span>' : ''}</div>
+        ${g.ev.length ? `<div class="dr-ev">${g.ev.map((e, j) => `<span class="${e.me ? 'me' : 'op'}" style="--d:${j}">⚽ ${e.m}' ${esc(e.n)}</span>`).join('')}</div>` : ''}</div>`; };
+    const next = !C.out && !C.champ ? drSq(C.opps[C.stage]) : null;
+    side = `<div class="panel"><h3>Sua Copa <span class="sub">força ${P.all.toFixed(1)} · ataque ${P.att.toFixed(1)} · defesa ${P.def.toFixed(1)}</span></h3>
+      ${C.champ || C.out ? `<div class="dr-end ${C.perfect ? 'perfect' : C.champ ? 'champ' : ''}">${C.perfect ? '<b>7 a 0!</b><span>Campeão vencendo as 7 sem sofrer gol</span>' : C.champ ? `<b>🏆 Campeão do mundo</b><span>${gc} gols sofridos: faltou pouco para o 7 a 0</span>` : `<b>Eliminado</b><span>${C.stage <= 3 ? 'na fase de grupos' : DR_STAGES[C.stage - 1].toLowerCase()}</span>`}</div>` : ''}
+      <div class="dr-tally"><div><span>Jogos</span><b>${C.games.length}/7</b></div><div><span>Gols</span><b>${gf}</b></div><div><span>Sofridos</span><b>${gc}</b></div><div><span>Artilheiro</span><b>${top3.length ? esc(top3[0][0]) + ` (${top3[0][1]})` : '—'}</b></div></div>
+      <div class="col" style="gap:6px;margin-top:10px">${C.games.map(gl).join('') || '<div class="muted">A Copa vai começar.</div>'}</div>
+      ${C.table && C.stage >= 3 ? `<details class="dr-tbl" ${C.stage === 3 ? 'open' : ''}><summary>Grupo</summary>${C.table.map((r, i) => `<div class="${r.k === 'me' ? 'me' : ''}"><span>${i + 1}º</span><span class="grow">${r.k === 'me' ? 'Seu time' : `${wcCrest(drSq(r.k).c, drSq(r.k).y, 14)} ${esc(drLabel(drSq(r.k)))}`}</span><b>${r.pts} pts</b><span class="muted">${r.gd > 0 ? '+' : ''}${r.gd}</span></div>`).join('')}</details>` : ''}
+      <div class="row wrap" style="gap:8px;margin-top:12px">${next ? `<button class="btn gold lg grow" data-a="drPlay">▶ ${DR_STAGES[C.stage]}: ${esc(drLabel(next))}</button><button class="btn" data-a="drPlayAll">Simular tudo</button>` : `${D.mode !== 'daily' ? '<button class="btn" data-a="drReplay">Outra Copa com este time</button>' : ''}<button class="btn primary" data-a="drAgain">Novo draft</button>`}</div></div>`;
   }
-  return `<div class="page md-page">${top}<div class="dr-wrap ${D.step === 'draft' ? 'drafting' : ''}"><div class="dr-left">${pitch}${D.step === 'draft' ? '' : `<div class="muted" style="font-size:12px;margin-top:6px">Overall com o ajuste de posição.</div>`}</div><div class="dr-right">${side}</div></div></div>`;
+  return `<div class="page md-page">${top}<div class="dr-wrap ${D.step === 'draft' ? 'drafting' : ''}"><div class="dr-left">${pitch}<div class="dr-foot muted">${D.step === 'draft' ? `${D.slots.filter(Boolean).length} de 11 · força atual ${D.slots.some(Boolean) ? (D.slots.filter(Boolean).reduce((a, s, i) => a + s.o, 0) / D.slots.filter(Boolean).length).toFixed(1) : '—'}` : 'Overall já com o ajuste de posição.'}</div></div><div class="dr-right">${side}</div></div></div>`;
 }
+act('drNat', (el) => { UI.dr.nat = el.value; render(); });
 
 /* ===================== Lenda Híbrida (inspirado no Copero): roube 1 atributo de 8 lendas e viva a carreira ===================== */
 const LG_ATTR = [['vel', 'Velocidade'], ['fin', 'Finalização'], ['pas', 'Passe'], ['dri', 'Drible'], ['def', 'Defesa'], ['fis', 'Físico'], ['cab', 'Cabeceio'], ['vis', 'Visão']];
@@ -9169,122 +9289,227 @@ function viewLegend() {
         <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
 }
 
-/* ===================== Modo Copeiro: crie o jogador, decida o meio da temporada e escolha para onde se transferir ===================== */
+/* ===================== Modo Copeiro (no formato do Copero): crie o jogador, escolha o clube e decida a carreira ===================== */
+// clubs by country and level (1 small, 2 mid, 3 big at home), with their colours for the game's own crests
+const CP_CLUBS = {
+  BRA: [['Ituano:#c8102e:#000', 'Mirassol:#f5d000:#0a7a3a', 'Novorizontino:#f5d000:#000', 'Juventude:#00843d:#fff', 'Chapecoense:#00843d:#fff', 'Ceará:#000:#fff', 'Sport:#e30613:#000', 'Goiás:#00843d:#fff', 'Coritiba:#00843d:#fff', 'Avaí:#0055a4:#fff'],
+    ['Bahia:#0055a4:#e30613', 'Fortaleza:#0055a4:#e30613', 'Athletico-PR:#c8102e:#000', 'Botafogo:#000:#fff', 'Vasco:#000:#fff', 'Grêmio:#0b6ab3:#000', 'Internacional:#c8102e:#fff', 'Cruzeiro:#0033a0:#fff', 'Fluminense:#7a0f2e:#006d3c'],
+    ['Flamengo:#c8102e:#000', 'Palmeiras:#006437:#fff', 'São Paulo:#fff:#c8102e', 'Corinthians:#000:#fff', 'Santos:#fff:#000', 'Atlético-MG:#000:#fff']],
+  ARG: [['Lanús:#8b1a2b:#fff', 'Banfield:#00843d:#fff', 'Talleres:#0b2d6b:#fff', 'Huracán:#fff:#c8102e', "Newell's:#c8102e:#000", 'Vélez:#fff:#0047ab'], ['Racing:#75aadb:#fff', 'Independiente:#c8102e:#fff', 'San Lorenzo:#0033a0:#c8102e', 'Estudiantes:#c8102e:#fff', 'Rosario Central:#0047ab:#ffd700'], ['River Plate:#fff:#e30613', 'Boca Juniors:#0033a0:#ffd200']],
+  POR: [['Rio Ave:#00843d:#fff', 'Gil Vicente:#c8102e:#0047ab', 'Moreirense:#00843d:#fff', 'Famalicão:#0047ab:#fff'], ['Braga:#c8102e:#fff', 'Vitória SC:#fff:#000'], ['Benfica:#e30613:#fff', 'Porto:#0047ab:#fff', 'Sporting:#00843d:#fff']],
+  ESP: [['Getafe:#0047ab:#fff', 'Rayo Vallecano:#fff:#c8102e', 'Mallorca:#c8102e:#000', 'Osasuna:#c8102e:#0033a0'], ['Villarreal:#ffe600:#00579c', 'Real Betis:#00954c:#fff', 'Real Sociedad:#0067b1:#fff', 'Sevilla:#fff:#d40000'], ['Atlético de Madrid:#c8102e:#fff', 'Athletic Bilbao:#c8102e:#fff', 'Valencia:#fff:#000']],
+  FRA: [['Lorient:#ff7f00:#000', 'Angers:#000:#fff', 'Montpellier:#ff7f00:#0033a0', 'Reims:#c8102e:#fff'], ['Lille:#c8102e:#0033a0', 'Rennes:#c8102e:#000', 'Nice:#c8102e:#000', 'Lens:#ffd200:#c8102e'], ['Lyon:#fff:#0033a0', 'Marseille:#fff:#00a2e8', 'Monaco:#c8102e:#fff']],
+  ITA: [['Empoli:#0055a4:#fff', 'Lecce:#ffd200:#c8102e', 'Cagliari:#c8102e:#0033a0', 'Udinese:#000:#fff'], ['Bologna:#c8102e:#0033a0', 'Torino:#7a1f2b:#fff', 'Fiorentina:#5b2c83:#fff', 'Atalanta:#0033a0:#000'], ['Roma:#8e1f2f:#f0bc42', 'Lazio:#87ceeb:#fff', 'Napoli:#0a7cc1:#fff']],
+  GER: [['Augsburg:#c8102e:#00843d', 'Heidenheim:#c8102e:#0033a0', 'Bochum:#0033a0:#fff', 'St. Pauli:#6b3e26:#fff'], ['Freiburg:#c8102e:#000', 'Mainz:#c8102e:#fff', 'Wolfsburg:#65b32e:#fff', 'Stuttgart:#fff:#e30613'], ['Leverkusen:#e30613:#000', 'Eintracht Frankfurt:#000:#e30613', 'Dortmund:#fde100:#000']],
+  ENG: [['Brentford:#e30613:#fff', 'Fulham:#fff:#000', 'Bournemouth:#c8102e:#000', 'Everton:#003399:#fff'], ['Brighton:#0057b8:#fff', 'Aston Villa:#670e36:#95bfe5', 'Newcastle:#000:#fff', 'West Ham:#7a263a:#1bb1e7'], ['Tottenham:#fff:#132257', 'Chelsea:#034694:#fff', 'Manchester United:#da291c:#000']],
+  NED: [['Heerenveen:#0047ab:#fff', 'Utrecht:#c8102e:#fff', 'Twente:#c8102e:#fff'], ['AZ Alkmaar:#c8102e:#fff', 'Feyenoord:#c8102e:#fff'], ['Ajax:#fff:#c8102e', 'PSV:#e30613:#fff']],
+  URU: [['Defensor:#5b2c83:#fff', 'Danubio:#fff:#000', 'Wanderers:#000:#fff'], ['Liverpool-URU:#000:#0047ab', 'River-URU:#c8102e:#fff'], ['Peñarol:#ffd200:#000', 'Nacional:#fff:#0033a0']],
+  COL: [['Deportes Tolima:#7a1f2b:#ffd200', 'Once Caldas:#fff:#000', 'Envigado:#ff7f00:#00843d'], ['Junior:#c8102e:#fff', 'Millonarios:#0033a0:#fff'], ['Atlético Nacional:#00843d:#fff', 'América de Cali:#c8102e:#fff']],
+  MEX: [['Puebla:#fff:#0033a0', 'Necaxa:#c8102e:#fff', 'Atlas:#c8102e:#000'], ['Toluca:#c8102e:#fff', 'Pachuca:#0033a0:#fff', 'Cruz Azul:#0033a0:#fff'], ['América:#ffd200:#0033a0', 'Chivas:#c8102e:#fff', 'Tigres:#ffd200:#0033a0', 'Monterrey:#0033a0:#fff']],
+  USA: [['Real Salt Lake:#b30838:#013a81', 'Colorado Rapids:#862633:#8bb8e8', 'Columbus Crew:#ffd200:#000'], ['Seattle Sounders:#5d9732:#005595', 'Atlanta United:#80000a:#000'], ['Inter Miami:#f7b5cd:#000', 'LA Galaxy:#00245d:#ffd200', 'LAFC:#000:#c39e6d']],
+  JPN: [['Shonan Bellmare:#00843d:#0033a0', 'Avispa Fukuoka:#0033a0:#fff'], ['Cerezo Osaka:#e5007f:#0033a0', 'Gamba Osaka:#0033a0:#000'], ['Kashima Antlers:#a50034:#000', 'Urawa Reds:#e6002d:#000', 'Kawasaki Frontale:#1e90ff:#000', 'Vissel Kobe:#a6192e:#000']],
+  MAR: [['FUS Rabat:#0033a0:#fff', 'Hassania Agadir:#c8102e:#ffd200'], ['RS Berkane:#ff7f00:#000', 'FAR Rabat:#000:#c8102e'], ['Wydad:#c8102e:#fff', 'Raja:#00843d:#fff']],
+  SEN: [['Génération Foot:#ff7f00:#000', 'Teungueth:#0033a0:#fff'], ['Jaraaf:#00843d:#fff', 'Casa Sports:#ffd200:#00843d']],
+  NGA: [['Rangers International:#0033a0:#c8102e', 'Kano Pillars:#000:#ffd200'], ['Enyimba:#0033a0:#fff', 'Rivers United:#0033a0:#ffd200']],
+  BEL: [['Gent:#0047ab:#fff', 'Genk:#0047ab:#fff', 'Standard:#c8102e:#fff'], ['Club Brugge:#0047ab:#000', 'Anderlecht:#5b2c83:#fff']],
+  CRO: [['Osijek:#0033a0:#fff', 'Rijeka:#fff:#0047ab'], ['Hajduk Split:#fff:#0033a0', 'Dinamo Zagreb:#0047ab:#fff']],
+};
+// the European ladder (levels 2-5), shared by every country
+const CP_EU = [['Getafe:#0047ab:#fff', 'Bologna:#c8102e:#0033a0', 'Brighton:#0057b8:#fff', 'Freiburg:#c8102e:#000', 'Lille:#c8102e:#0033a0', 'Torino:#7a1f2b:#fff', 'Mainz:#c8102e:#fff', 'Rennes:#c8102e:#000', 'Villarreal:#ffe600:#00579c'],
+  ['Sevilla:#fff:#d40000', 'Roma:#8e1f2f:#f0bc42', 'Napoli:#0a7cc1:#fff', 'Lazio:#87ceeb:#fff', 'Lyon:#fff:#0033a0', 'Marseille:#fff:#00a2e8', 'Tottenham:#fff:#132257', 'Aston Villa:#670e36:#95bfe5', 'Leverkusen:#e30613:#000', 'Atalanta:#0033a0:#000', 'Benfica:#e30613:#fff', 'Porto:#0047ab:#fff'],
+  ['Juventus:#000:#fff', 'Milan:#c8102e:#000', 'Inter:#0033a0:#000', 'Atlético de Madrid:#c8102e:#fff', 'Chelsea:#034694:#fff', 'Manchester United:#da291c:#000', 'Dortmund:#fde100:#000', 'Arsenal:#ef0107:#fff'],
+  ['Real Madrid:#fff:#febe10', 'Barcelona:#a50044:#004d98', 'Manchester City:#6cabdd:#fff', 'Bayern:#dc052d:#fff', 'Liverpool:#c8102e:#fff', 'PSG:#004170:#da291c']];
+const CP_AB = { 'Real Madrid': 'RMA', 'Manchester City': 'MCI', 'Manchester United': 'MUN', 'Atlético de Madrid': 'ATM', 'Atlético-MG': 'CAM', 'Athletico-PR': 'CAP', 'São Paulo': 'SAO', 'Real Betis': 'BET', 'Real Sociedad': 'RSO', 'Aston Villa': 'AVL', 'West Ham': 'WHU', 'Eintracht Frankfurt': 'SGE', 'Atlético Nacional': 'NAC', 'América de Cali': 'AME', 'Inter Miami': 'MIA', 'LA Galaxy': 'LAG', 'Club Brugge': 'BRU', 'Dinamo Zagreb': 'DIN', 'Hajduk Split': 'HAJ', 'Rio Ave': 'RAV', 'Gil Vicente': 'GIL', 'Vitória SC': 'VSC', 'AZ Alkmaar': 'AZ', 'Rosario Central': 'CEN', 'Boca Juniors': 'BOC', 'River Plate': 'RIV', 'Liverpool-URU': 'LIV', 'River-URU': 'RIV', 'St. Pauli': 'STP', 'Athletic Bilbao': 'ATH', 'Deportes Tolima': 'TOL', 'Once Caldas': 'ONC', 'Real Salt Lake': 'RSL', 'Colorado Rapids': 'COL', 'Columbus Crew': 'CLB', 'Seattle Sounders': 'SEA', 'Atlanta United': 'ATL', 'Shonan Bellmare': 'SHO', 'Avispa Fukuoka': 'AVI', 'Cerezo Osaka': 'CER', 'Gamba Osaka': 'GAM', 'Kashima Antlers': 'KAS', 'Urawa Reds': 'URA', 'Kawasaki Frontale': 'KAW', 'Vissel Kobe': 'VIS', 'FUS Rabat': 'FUS', 'Hassania Agadir': 'HUSA', 'RS Berkane': 'RSB', 'FAR Rabat': 'FAR', 'Génération Foot': 'GF', 'Casa Sports': 'CAS', 'Rangers International': 'RAN', 'Kano Pillars': 'KAN', 'Rivers United': 'RIV', "Newell's": 'NOB', 'Rayo Vallecano': 'RAY', 'Vasco': 'VAS', 'Grêmio': 'GRE', 'Internacional': 'INT', 'Fluminense': 'FLU', 'Corinthians': 'COR', 'Palmeiras': 'PAL', 'Flamengo': 'FLA' };
+const cpAbbr = (n) => CP_AB[n] || (strip(n).toUpperCase().split(/[^A-Z]+/).find((w) => w.length >= 3) || strip(n).toUpperCase()).slice(0, 3);
+const cpParse = (s) => { const [n, c1, c2] = s.split(':'); return { n, c1, c2, s: cpAbbr(n), key: strip(n).replace(/[^a-z0-9]+/g, '') }; };
+const cpClub = (name) => { for (const c in CP_CLUBS) for (const t of CP_CLUBS[c]) for (const s of t) if (s.startsWith(name + ':')) return cpParse(s); for (const t of CP_EU) for (const s of t) if (s.startsWith(name + ':')) return cpParse(s); return { n: name, c1: '#445', c2: '#fff', s: cpAbbr(name), key: strip(name) }; };
+function cpLevelClubs(nat, lvl) { // home clubs for levels 1-3 where the country has them, else the European ladder
+  const H = CP_CLUBS[nat];
+  if (H && H[lvl - 1]) return H[lvl - 1].map((s) => cpParse(s).n);
+  return CP_EU[clamp(lvl - 2, 0, 3)].map((s) => cpParse(s).n);
+}
+const cpCrest = (name, s = 28) => crest(Object.assign({ id: 0 }, cpClub(name)), s);
 const CP_POS = [['ATA', 'Centroavante'], ['PD', 'Ponta-direita'], ['PE', 'Ponta-esquerda'], ['MEI', 'Meia'], ['MC', 'Meio-campo'], ['VOL', 'Volante'], ['ZAG', 'Zagueiro'], ['LD', 'Lateral-direito'], ['LE', 'Lateral-esquerdo'], ['GOL', 'Goleiro']];
 const CP_RATES = { ATA: [0.55, 0.18], PD: [0.35, 0.3], PE: [0.35, 0.3], MEI: [0.28, 0.34], MC: [0.14, 0.22], VOL: [0.06, 0.1], ZAG: [0.05, 0.03], LD: [0.04, 0.15], LE: [0.04, 0.15], GOL: [0, 0.01] };
-// mid-season decisions: each card offers 3 of these
+const CP_PACE = [['intensa', 'Intensa', 'Uma decisão por temporada', 1], ['normal', 'Normal', 'Uma decisão a cada 2 temporadas', 2], ['expressa', 'Expressa', 'Uma decisão a cada 3 temporadas', 3]];
+// mid-season choices (the player picks one of three when a decision season arrives)
 const CP_EVENTS = [
-  { k: 'train', t: 'Treinar mais', d: 'Fica depois do treino todo dia. +1 a +3 de overall, pequeno risco de lesão.', run: (C) => { const g = rint(1, 3); C.r += g; C.bonus += g; if (Math.random() < 0.12) { C.inj = 1; return `Treinou demais e se lesionou: perde parte da temporada (mas ganhou +${g}).`; } return `Treino extra valeu: +${g} de overall.`; } },
-  { k: 'dope', t: 'Ir pro doping', d: 'Arriscado: +4 a +7 agora, mas 35% de chance de ser pego no antidoping.', run: (C) => { if (Math.random() < 0.35) { C.ban = 1; C.r -= 3; C.rep -= 25; C.dopeCaught++; return 'PEGO NO ANTIDOPING! Suspenso pelo resto da temporada e a próxima, e a reputação despencou.'; } const g = rint(4, 7); C.r += g; C.bonus += g; C.doped++; return `Passou no exame… +${g} de overall. Ninguém ficou sabendo (ainda).`; } },
-  { k: 'pt', t: 'Contratar personal trainer', d: 'Gasta parte do salário: +2 de overall e mais fôlego.', run: (C) => { C.r += 2; C.bonus += 2; C.cash -= 0.2; return 'O personal trainer ajudou: +2 de overall.'; } },
-  { k: 'party', t: 'Cair na balada', d: 'A moral sobe, mas o físico sente: −1 a −2 de overall.', run: (C) => { const l = rint(1, 2); C.r -= l; C.mor = Math.min(100, C.mor + 15); return `Noitada famosa nas redes. −${l} de overall, moral lá em cima.`; } },
-  { k: 'ask', t: 'Pedir mais minutos ao técnico', d: 'Se for bem, joga mais; se não, vai pro banco.', run: (C) => { if (Math.random() < 0.6) { C.minutes = 1.25; return 'O técnico gostou da atitude: mais minutos no segundo turno.'; } C.minutes = 0.7; return 'O técnico não gostou da cobrança: banco no segundo turno.'; } },
+  { k: 'train', t: 'Treinar mais', d: 'Fica depois do treino todo dia. +1 a +3 de overall, pequeno risco de lesão.', run: (C) => { const g = rint(1, 3); C.r += g; if (Math.random() < 0.12) { C.cur.inj += rint(4, 10); return `Treinou demais e se lesionou, mas ganhou +${g}.`; } return `Treino extra valeu: +${g} de overall.`; } },
+  { k: 'dope', t: 'Ir pro doping', d: 'Arriscado: +4 a +7 agora, mas 35% de chance de ser pego no antidoping.', run: (C) => { if (Math.random() < 0.35) { C.ban = 2; C.r -= 3; C.rep -= 25; C.dopeCaught++; return 'Pego no antidoping! Suspenso pelo resto desta temporada e pela próxima.'; } const g = rint(4, 7); C.r += g; C.doped++; return `Passou no exame… +${g} de overall. Ninguém ficou sabendo (ainda).`; } },
+  { k: 'pt', t: 'Contratar personal trainer', d: 'Gasta parte do salário: +2 de overall.', run: (C) => { C.r += 2; return 'O personal trainer ajudou: +2 de overall.'; } },
+  { k: 'party', t: 'Cair na balada', d: 'A moral sobe, mas o físico sente: −1 a −2 de overall.', run: (C) => { const l = rint(1, 2); C.r -= l; C.mor = Math.min(100, C.mor + 15); return `Noitada famosa nas redes: −${l} de overall, moral lá em cima.`; } },
+  { k: 'ask', t: 'Pedir mais minutos ao técnico', d: 'Se ele gostar, joga mais; se não, vai pro banco.', run: (C) => { if (Math.random() < 0.6) { C.minutes = 1.3; return 'O técnico gostou da atitude: mais minutos no 2º turno.'; } C.minutes = 0.7; return 'O técnico não gostou da cobrança: banco no 2º turno.'; } },
   { k: 'shoot', t: 'Aulas de finalização', d: 'Mais gols até o fim da temporada.', run: (C) => { C.goalK = 1.35; return 'Aulas de finalização: o pé está calibrado.'; } },
-  { k: 'media', t: 'Dar entrevista polêmica', d: 'Vira assunto no país: mais reputação, mas o clube não curte.', run: (C) => { C.rep += 10; C.minutes = Math.min(C.minutes || 1, 0.9); return 'A entrevista viralizou: todo mundo fala de você. O técnico ficou bravo.'; } },
-  { k: 'rest', t: 'Descansar e cuidar do corpo', d: 'Sem ganho de overall, mas sem risco: a carreira dura mais.', run: (C) => { C.long += 1; return 'Corpo descansado: a carreira vai durar um pouco mais.'; } },
-  { k: 'mentor', t: 'Pedir conselhos ao veterano do time', d: '+1 de overall e +1 no potencial.', run: (C) => { C.r += 1; C.pot += 1; return 'O veterano te ensinou o caminho das pedras: +1 de overall e de potencial.'; } },
+  { k: 'rest', t: 'Cuidar do corpo', d: 'Sem ganho agora, mas a carreira dura mais.', run: (C) => { C.long += 1; return 'Corpo descansado: a carreira vai durar um pouco mais.'; } },
+  { k: 'mentor', t: 'Ouvir o veterano do time', d: '+1 de overall e +1 no potencial.', run: (C) => { C.r += 1; C.pot += 1; return 'O veterano ensinou o caminho: +1 de overall e de potencial.'; } },
 ];
-act('openCopeiro', () => { UI.cp = { step: 'create', name: '', pos: 'ATA', nat: 'BRA', foot: 'D' }; UI.screen = 'copeiro'; render(); });
+const cpNeed = (lvl, age) => LG_LVL[lvl] - (age <= 18 ? 6 : age <= 20 ? 3 : 0); // clubs give kids a little slack
+const cpShare = (r, lvl, age) => clamp((r - cpNeed(lvl, age) + 8) / 12, 0.05, 1);
+const cpRole = (sh) => (sh > 0.85 ? 'titular' : sh > 0.5 ? 'rodízio' : sh > 0.25 ? 'reserva' : 'quase não joga');
+const cpValue = (r, age, lvl) => Math.round(Math.pow(Math.max(0, r - 50) / 10, 3.1) * 0.9 * (age < 24 ? 1.5 : age < 29 ? 1.2 : age < 32 ? 0.7 : 0.35) * (0.8 + lvl * 0.1) * 1e6 / 1e5) * 1e5;
+act('openCopeiro', () => { UI.cp = { step: 'create', name: '', num: 10, pos: 'ATA', nat: 'BRA', foot: 'D', pace: 'normal' }; UI.screen = 'copeiro'; render(); });
 act('cpBack', () => { UI.cp = null; UI.screen = 'start'; render(); });
-act('cpSet', (el) => { const P = UI.cp; { const i = $('#cp-name'); if (i) P.name = i.value.trim(); } P[el.dataset.k] = el.dataset.v; render(); });
-act('cpBegin', () => {
-  const P = UI.cp; { const i = $('#cp-name'); if (i) P.name = i.value.trim(); } if (!P.name) { toast('Dê um nome ao jogador.', true); return; }
-  const pot = Math.round(72 + Math.pow(Math.random(), 0.8) * 24); // hidden ceiling: 72-96
-  const club = lgPickClub(P.nat, 1);
-  P.C = { age: 16, r: rint(54, 61), pot, club, lvl: 1, year: 2026, half: 1, seasons: [], tot: { g: 0, a: 0, ap: 0, caps: 0, ng: 0, tit: 0, bo: 0, wc: 0 }, trophies: [], rep: 10, mor: 70, cash: 1, bonus: 0, doped: 0, dopeCaught: 0, long: 0, cur: null, log: [], done: false };
-  P.step = 'play'; cpStartSeason(); render();
+function cpReadName() { const P = UI.cp, i = $('#cp-name'), n = $('#cp-num'); if (i) P.name = i.value.trim(); if (n) P.num = clamp(parseInt(n.value, 10) || P.num, 1, 99); }
+act('cpSet', (el) => { cpReadName(); UI.cp[el.dataset.k] = el.dataset.v; render(); });
+act('cpNext', () => { const P = UI.cp; cpReadName(); if (!P.name) { toast('Escreva o sobrenome do jogador.', true); return; } P.step = 'club'; P.r0 = rint(55, 61); P.pot = Math.round(72 + Math.pow(Math.random(), 0.8) * 24); render(); });
+act('cpPickClub', (el) => {
+  const P = UI.cp, club = el.dataset.club, lvl = +el.dataset.lvl;
+  P.C = { age: 16, r: P.r0, pot: P.pot, club, lvl, year: 2026, seasons: [], tot: { g: 0, a: 0, ap: 0, st: 0, caps: 0, ng: 0, tit: 0, bo: 0, wc: 0 }, trophies: [], clubs: [club], rep: 10, mor: 70, doped: 0, dopeCaught: 0, long: 0, ban: 0, loanFrom: null, best: P.r0, peakVal: 0, phase: 'idle', sinceDec: 0, log: [] };
+  P.step = 'play'; render();
 });
-function cpStartSeason() {
-  const C = UI.cp.C;
-  C.cur = { year: C.year, age: C.age, club: C.club, lvl: C.lvl, ap: 0, g: 0, a: 0, tit: [], news: [], r0: C.r };
-  Object.assign(C, { minutes: 1, goalK: 1, inj: 0 });
-  if (C.ban) { C.cur.news.push('Cumprindo suspensão por doping: sem jogos nesta temporada.'); }
-  C.phase = 'first';
-}
-function cpHalf() { // simulate half a season
-  const P = UI.cp, C = P.C, s = C.cur, need = LG_LVL[C.lvl];
-  if (C.ban) return;
+function cpSeasonStart(C) { C.cur = { year: C.year, age: C.age, club: C.club, lvl: C.lvl, loan: !!C.loanFrom, ap: 0, st: 0, g: 0, a: 0, inj: 0, tit: [], news: [], r0: C.r }; C.minutes = 1; C.goalK = 1; }
+function cpHalf(C) {
+  const P = UI.cp, s = C.cur; if (C.ban) return;
   const form = clamp(C.r + Math.round((Math.random() - 0.5) * 6) + (C.mor - 70) / 15, 40, 99);
-  const share = clamp((form - need + 8) / 12, 0.08, 1) * (C.minutes || 1) * (C.inj ? 0.4 : 1);
-  const ap = Math.round((13 + C.lvl * 2) * clamp(share, 0, 1) * (0.85 + Math.random() * 0.25));
-  const [gr, ar] = CP_RATES[P.pos], k = Math.pow(form / 80, 3);
-  s.ap += ap; s.g += Math.round(ap * gr * k * (C.goalK || 1) * (0.7 + Math.random() * 0.6)); s.a += Math.round(ap * ar * k * (0.7 + Math.random() * 0.6));
-  s.form = form;
+  const sh = clamp(cpShare(form, C.lvl, C.age) * (C.minutes || 1), 0, 1);
+  const games = 19, avail = Math.max(0, games - Math.round(s.inj / 2));
+  if (Math.random() < 0.13) { const w = rint(2, 12); s.inj += w; }
+  const ap = Math.round(avail * clamp(sh + 0.12, 0, 1) * (0.85 + Math.random() * 0.2)), st = Math.round(ap * clamp(sh * 1.05, 0, 1));
+  const [gr, ar] = CP_RATES[P.pos], k = Math.pow(form / 80, 3) * (1 + (C.lvl - 3) * -0.05); // 20 goals in a small league are not 20 in the elite
+  s.ap += ap; s.st += st; s.g += Math.round((st + (ap - st) * 0.35) * gr * k * (C.goalK || 1) * (0.7 + Math.random() * 0.6)); s.a += Math.round((st + (ap - st) * 0.35) * ar * k * (0.7 + Math.random() * 0.6)); s.form = form;
 }
-function cpEndSeason() {
-  const P = UI.cp, C = P.C, s = C.cur;
-  const form = s.form || C.r, star = clamp((form - LG_LVL[C.lvl]) / 10, -0.3, 0.4), home = LG_HOME[P.nat] && C.lvl <= 3;
+function cpEndSeason(C) {
+  const P = UI.cp, s = C.cur, form = s.form || C.r, sh = s.ap / 38, star = clamp((form - LG_LVL[C.lvl]) / 10, -0.3, 0.4), home = CP_CLUBS[P.nat] && C.lvl <= 3;
+  // league table: big clubs finish higher; a star lifts his team
+  const exp = [0, 13, 9, 5, 3, 2][C.lvl] - star * 6; s.pos = clamp(Math.round(exp + (Math.random() - 0.5) * 7), 1, 20);
   if (!C.ban) {
-    if (Math.random() < [0, 0.04, 0.1, 0.28, 0.3, 0.42][C.lvl] + star * 0.2) s.tit.push(home ? `Campeonato nacional (${C.club})` : `Liga (${C.club})`);
+    if (s.pos === 1) s.tit.push(home ? `Campeonato nacional (${C.club})` : `Liga (${C.club})`);
     if (Math.random() < [0, 0.05, 0.1, 0.18, 0.15, 0.2][C.lvl] + star * 0.1) s.tit.push(`Copa nacional (${C.club})`);
-    if (Math.random() < [0, 0, 0.02, 0.1, 0.12, 0.25][C.lvl] + star * 0.12) s.tit.push(home && ['BRA', 'ARG', 'URU'].includes(P.nat) ? `Libertadores (${C.club})` : `Champions League (${C.club})`);
+    if (C.lvl >= 3 && Math.random() < [0, 0, 0, 0.1, 0.12, 0.25][C.lvl] + star * 0.12) s.tit.push(home && ['BRA', 'ARG', 'URU', 'COL'].includes(P.nat) ? `Libertadores (${C.club})` : `Champions League (${C.club})`);
     const ns = LG_NAT_STR[P.nat] || 75;
-    if (form >= ns - 6 && C.age >= 18 && C.rep > 0) { const caps = rint(4, 11); s.caps = caps; C.tot.caps += caps; const ng = Math.round(caps * CP_RATES[P.pos][0] * Math.pow(form / 80, 3) * 0.8); C.tot.ng += ng;
-      if ((C.year - 2026) % 4 === 0) { const win = Math.random() < clamp(0.04 + (ns - 76) * 0.012 + (form - ns) / 40, 0.01, 0.35); s.wc = win ? 'campeão' : ['grupos', 'oitavas', 'quartas', 'semifinal', 'vice'][rint(0, 4)]; s.news.push(win ? `${P.name} campeão do mundo!` : `Copa do Mundo ${C.year}: a seleção caiu (${s.wc}).`); if (win) { s.tit.push(`🏆 Copa do Mundo ${C.year}`); C.tot.wc++; } } }
+    if (form >= ns - 6 && C.age >= 18 && C.rep > 0) { const caps = rint(4, 11); s.caps = caps; C.tot.caps += caps; C.tot.ng += Math.round(caps * CP_RATES[P.pos][0] * Math.pow(form / 80, 3) * 0.8);
+      if ((C.year - 2026) % 4 === 0) { const win = Math.random() < clamp(0.04 + (ns - 76) * 0.012 + (form - ns) / 40, 0.01, 0.35); s.wc = win ? 'campeão' : ['fase de grupos', 'oitavas', 'quartas', 'semifinal', 'vice'][rint(0, 4)]; s.news.push(win ? `${P.name} campeão do mundo!` : `Copa do Mundo ${C.year}: a seleção parou nas ${s.wc}.`); if (win) { s.tit.push(`🏆 Copa do Mundo ${C.year}`); C.tot.wc++; } } }
     if (form + s.g * 0.25 + s.a * 0.15 + s.tit.length * 2 + (s.wc === 'campeão' ? 6 : 0) + C.lvl > 112 && Math.random() < 0.6) { s.tit.push('🥇 Bola de Ouro'); C.tot.bo++; s.news.push(`${P.name} ganha a Bola de Ouro!`); }
     if (s.g >= 25) s.news.push(`${s.g} gols na temporada: ${P.name} é o nome do ano.`);
-  }
-  C.tot.g += s.g; C.tot.a += s.a; C.tot.ap += s.ap; C.tot.tit += s.tit.filter((t) => !/Bola/.test(t)).length; C.trophies.push(...s.tit);
+  } else s.news.push('Suspenso por doping: temporada perdida.');
+  if (s.inj >= 8) s.news.push(`Lesão tirou ${P.name} de ${s.inj} semanas.`);
+  C.tot.g += s.g; C.tot.a += s.a; C.tot.ap += s.ap; C.tot.st += s.st; C.tot.tit += s.tit.filter((t) => !/Bola/.test(t)).length; C.trophies.push(...s.tit);
   C.rep = clamp(C.rep + s.g * 0.3 + s.tit.length * 4 + (s.ap > 25 ? 3 : -2), -30, 100);
-  // natural growth toward the hidden potential, decline with age
-  const age = C.age, gap = C.pot - C.r;
-  let dv = age < 21 ? gap * 0.25 + 1 : age < 25 ? gap * 0.3 : age < 28 ? gap * 0.35 : age < 31 + C.long ? 0 : age < 33 + C.long ? -2 : -3.5;
-  C.r = clamp(Math.round(C.r + dv + (Math.random() - 0.5) * 3), 40, 99);
-  s.r = C.r;
-  C.seasons.push(s);
-  C.ban = C.ban === 1 && !s.banServed ? (s.banServed = 1, 2) : 0;
-  C.age++; C.year++;
-  // retirement or the transfer window
-  if (C.age > 34 + C.long && (C.r < 72 || C.age >= 39 || Math.random() < (C.age - 33 - C.long) * 0.25)) { C.done = true; C.verdict = lgVerdict(C); if (C.dopeCaught) C.verdict = [C.verdict[0], C.verdict[1] + ' (A mancha do doping ficou na biografia.)']; return; }
-  C.offers = cpOffers(); C.phase = 'window';
+  // development: minutes, role, club level and age; the potential moves a little with playing time
+  const age = C.age, gap = C.pot - C.r, mf = clamp(sh, 0, 1);
+  let dv = age < 24 ? gap * (0.08 + 0.26 * mf + 0.02 * C.lvl) + (mf > 0.6 ? 1 : 0) : age < 29 ? gap * (0.15 + 0.2 * mf) : age < 31 + C.long ? 0 : age < 33 + C.long ? -2 : -3.5;
+  C.r = clamp(Math.round(C.r + dv + (Math.random() - 0.5) * 2), 40, 99);
+  if (age <= 23) C.pot = clamp(C.pot + (mf > 0.7 ? (Math.random() < 0.5 ? 1 : 0) : mf < 0.25 ? -1 : 0), C.r, 99);
+  s.r = C.r; s.pot = C.pot; s.val = cpValue(C.r, C.age, C.lvl); C.peakVal = Math.max(C.peakVal, s.val); C.best = Math.max(C.best, C.r);
+  if (!s.news.length) s.news.push(s.ap > 30 ? `Temporada regular no ${s.club}: ${s.ap} jogos.` : `Ano difícil: só ${s.ap} jogos pelo ${s.club}.`);
+  C.seasons.push(s); C.ban = C.ban > 0 ? C.ban - 1 : 0; C.age++; C.year++; C.sinceDec++;
+  if (C.loanFrom) { s.news.push(`Fim do empréstimo: ${P.name} volta ao ${C.loanFrom.club}.`); C.club = C.loanFrom.club; C.lvl = C.loanFrom.lvl; C.loanFrom = null; }
+  if (C.age > 34 + C.long && (C.r < 72 || C.age >= 39 || Math.random() < (C.age - 33 - C.long) * 0.25)) { C.done = true; return; }
 }
-function cpOffers() { // clubs that want him this window (by rating and reputation), plus staying
-  const P = UI.cp, C = P.C, out = [], seen = new Set([C.club]);
-  const top = LG_LVL.findIndex((v, i) => i > 0 && C.r + C.rep / 25 < v - 2); const maxL = top < 0 ? 5 : Math.max(1, top);
-  for (let i = 0; i < 4; i++) {
-    const lvl = clamp(maxL - rint(0, 2), 1, 5), c = lgPickClub(P.nat, lvl, C.club); if (seen.has(c)) continue; seen.add(c);
-    const play = clamp((C.r - LG_LVL[lvl] + 8) / 12, 0.1, 1);
-    out.push({ club: c, lvl, play: play > 0.85 ? 'titular' : play > 0.5 ? 'rodízio' : 'reserva', wage: Math.round([0, 5, 25, 80, 180, 320][lvl] * (0.8 + Math.random() * 0.5)) });
+function cpOffers(C) { // what each path probably means: minutes, growth, wage
+  const P = UI.cp, out = [], seen = new Set([C.club]);
+  const reach = C.r + C.rep / 25 + (C.age <= 21 ? 3 : 0);
+  let maxL = 1; for (let l = 1; l <= 5; l++) if (reach >= LG_LVL[l] - 4) maxL = l;
+  maxL = Math.min(5, maxL + (Math.random() < 0.35 ? 1 : 0));
+  for (let i = 0; i < 6 && out.length < 3; i++) {
+    const lvl = clamp(maxL - rint(0, 2), 1, 5), c = cpLevelClubs(P.nat, lvl).filter((x) => !seen.has(x)); if (!c.length) continue;
+    const club = c[Math.floor(Math.random() * c.length)]; seen.add(club);
+    out.push(cpPath('move', club, lvl, C));
   }
-  return out.sort((a, b) => b.lvl - a.lvl);
+  const loanL = Math.max(1, C.lvl - 1);
+  if (C.age <= 23 && cpShare(C.r, C.lvl, C.age) < 0.6) { const c = cpLevelClubs(P.nat, loanL).filter((x) => !seen.has(x)); if (c.length) out.push(cpPath('loan', c[Math.floor(Math.random() * c.length)], loanL, C)); }
+  out.unshift(cpPath('stay', C.club, C.lvl, C));
+  return out;
 }
-act('cpPlay', () => { const C = UI.cp.C; if (C.phase === 'first') { cpHalf(); const ev = CP_EVENTS.slice().sort(() => Math.random() - 0.5).slice(0, 3); C.card = ev.map((e) => e.k); C.phase = 'choice'; } else if (C.phase === 'second') { cpHalf(); cpEndSeason(); } render(); });
-act('cpChoose', (el) => { const C = UI.cp.C, e = CP_EVENTS.find((x) => x.k === el.dataset.k); if (!e || C.phase !== 'choice') return; const msg = e.run(C); C.r = clamp(C.r, 40, 99); C.cur.news.push(`${e.t}: ${msg}`); C.last = msg; C.phase = 'second'; render(); });
-act('cpMove', (el) => { const C = UI.cp.C, i = +el.dataset.i; if (i >= 0) { const o = C.offers[i]; C.cur && 0; C.log.push(`${C.year}: ${C.club} → ${o.club}`); C.seasons[C.seasons.length - 1].move = o.club; C.club = o.club; C.lvl = o.lvl; } C.offers = null; cpStartSeason(); render(); });
-act('cpRetire', () => { const C = UI.cp.C; C.done = true; C.verdict = lgVerdict(C); render(); });
+function cpPath(kind, club, lvl, C) {
+  const sh = cpShare(C.r, lvl, C.age), mf = clamp(sh + 0.1, 0, 1), gap = C.pot - C.r;
+  const grow = C.age < 24 ? Math.round(gap * (0.08 + 0.26 * mf + 0.02 * lvl)) : C.age < 29 ? Math.round(gap * (0.15 + 0.2 * mf)) : C.age < 31 ? 0 : -2;
+  const titles = Math.round(([0, 4, 10, 30, 32, 45][lvl]) + (sh > 0.85 ? 5 : 0));
+  return { kind, club, lvl, role: cpRole(sh), sh, grow, titles, wage: Math.round([0, 5, 25, 80, 180, 320][lvl] * (0.7 + C.r / 150) * (kind === 'loan' ? 0.6 : 1)) };
+}
+function cpEvents() { return CP_EVENTS.slice().sort(() => Math.random() - 0.5).slice(0, 3).map((e) => e.k); }
+function cpIsDecision(C) { const n = (CP_PACE.find((x) => x[0] === UI.cp.pace) || CP_PACE[1])[3]; return C.sinceDec >= n - 1; }
+// run seasons until something needs the player (auto: until retirement, picking sensible answers)
+function cpRun(mode) {
+  const P = UI.cp, C = P.C; let guard = 0;
+  while (!C.done && guard++ < 40) {
+    if (C.phase === 'idle') { cpSeasonStart(C); cpHalf(C); C.phase = 'mid'; }
+    if (C.phase === 'mid') {
+      if (cpIsDecision(C) && mode !== 'auto') { C.card = cpEvents(); C.phase = 'event'; return; }
+      if (mode === 'auto' && cpIsDecision(C)) { const e = CP_EVENTS.find((x) => x.k === 'train'); C.cur.news.push(`${e.t}: ${e.run(C)}`); C.r = clamp(C.r, 40, 99); }
+      cpHalf(C); cpEndSeason(C); C.phase = 'end';
+      if (C.done) return;
+    }
+    if (C.phase === 'end') {
+      const decide = C.sinceDec >= ((CP_PACE.find((x) => x[0] === P.pace) || CP_PACE[1])[3]);
+      if (decide) { C.offers = cpOffers(C); if (mode === 'auto') { const best = C.offers.slice().sort((x, y) => (y.grow * 2 + y.titles / 10 + y.sh * 3 + y.lvl) - (x.grow * 2 + x.titles / 10 + x.sh * 3 + x.lvl))[0]; cpTake(best); } else { C.phase = 'window'; return; } }
+      else C.phase = 'idle';
+      if (mode === 'one') return;
+    }
+    if (mode === 'one' && C.phase === 'idle') return;
+  }
+}
+function cpTake(o) {
+  const P = UI.cp, C = P.C;
+  if (o.kind === 'loan') { C.loanFrom = { club: C.club, lvl: C.lvl }; C.seasons[C.seasons.length - 1].move = `${o.club} (empréstimo)`; }
+  else if (o.kind === 'move') { C.seasons[C.seasons.length - 1].move = o.club; if (!C.clubs.includes(o.club)) C.clubs.push(o.club); }
+  if (o.kind !== 'stay') { C.club = o.club; C.lvl = o.lvl; }
+  C.offers = null; C.sinceDec = 0; C.phase = 'idle';
+}
+act('cpSeason', () => { cpRun('one'); render(); });
+act('cpToDecision', () => { cpRun('decision'); render(); });
+act('cpAuto', () => { cpRun('auto'); render(); });
+act('cpChoose', (el) => { const C = UI.cp.C, e = CP_EVENTS.find((x) => x.k === el.dataset.k); if (!e || C.phase !== 'event') return; const msg = e.run(C); C.r = clamp(C.r, 40, 99); C.cur.news.push(`${e.t}: ${msg}`); C.last = msg; cpHalf(C); cpEndSeason(C); C.phase = C.done ? 'end' : 'end'; if (!C.done) { C.offers = cpOffers(C); C.phase = 'window'; } render(); });
+act('cpPath', (el) => { const C = UI.cp.C, o = C.offers && C.offers[+el.dataset.i]; if (!o) return; cpTake(o); render(); });
+act('cpRetire', () => { const C = UI.cp.C; C.done = true; render(); });
+function cpScore(C) { return Math.round(C.best * 10 + C.tot.g * 2 + C.tot.a + C.tot.tit * 25 + C.tot.caps + C.tot.bo * 100 + C.tot.wc * 120 - C.dopeCaught * 80); }
+function cpRank(sc) { return sc > 1900 ? ['LENDA', 'Um dos maiores da história do futebol.'] : sc > 1500 ? ['CRAQUE DE ÉPOCA', 'Dominou uma geração.'] : sc > 1200 ? ['ÍDOLO', 'Idolatrado pelas torcidas por onde passou.'] : sc > 1000 ? ['BOA CARREIRA', 'Respeitado, com títulos e muitos jogos.'] : sc > 850 ? ['JOGADOR COMUM', 'Carreira honesta, sem grandes picos.'] : ['PROMESSA QUE NÃO VINGOU', 'O talento prometia mais.']; }
+const cpMoney = (v) => (v >= 1e6 ? `€${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1)}M` : `€${Math.round(v / 1e3)}mil`);
+act('cpShare', async () => {
+  const P = UI.cp, C = P.C, sc = cpScore(C), rk = cpRank(sc);
+  const txt = `${P.name} (${P.pos}, ${(LG_NATS.find((x) => x[0] === P.nat) || [0, P.nat])[1]}) · ${rk[0]} · ${sc} pts\n${C.tot.ap} jogos, ${C.tot.g} gols, ${C.tot.a} assistências, ${C.tot.tit} títulos, ${C.tot.caps} jogos pela seleção\nClubes: ${C.clubs.join(' → ')}\nUltra Manager · Modo Copeiro`;
+  try { await navigator.clipboard.writeText(txt); toast('Resumo da carreira copiado.'); } catch (e) { toast('Não deu para copiar.', true); }
+});
 function viewCopeiro() {
   const P = UI.cp;
-  const top = `<div class="md-top"><button class="btn" data-a="cpBack">‹ Menu</button><div class="md-title"><span class="ic">🏆</span>Modo Copeiro</div><span class="grow"></span></div>`;
+  const top = `<div class="md-top"><button class="btn" data-a="cpBack">‹ Menu</button><div class="md-title"><span class="ic">🏆</span>Modo Copeiro</div><span class="grow"></span>${P.step === 'play' ? `<span class="chip">ritmo ${(CP_PACE.find((x) => x[0] === P.pace) || [0, ''])[1].toLowerCase()}</span>` : ''}</div>`;
+  const natN = (c) => (LG_NATS.find((x) => x[0] === c) || [0, c])[1];
   if (P.step === 'create') {
-    const natN = (LG_NATS.find((x) => x[0] === P.nat) || [0, ''])[1];
     return `<div class="page md-page">${top}<div class="lg-wrap"><div class="panel md-form"><h2 class="md-h">Crie seu jogador</h2>
-      <p class="muted md-lede">O talento é surpresa: você não escolhe atributos. Você decide os treinos, as loucuras do meio da temporada e para onde se transferir.</p>
-      <div class="field"><label for="cp-name">Nome</label><input id="cp-name" class="input" maxlength="24" value="${esc(P.name)}" placeholder="Como a torcida vai te chamar"></div>
+      <p class="muted md-lede">Você começa aos 16 anos. Os atributos são surpresa: você decide o clube, os treinos (e as loucuras) e cada mudança de carreira.</p>
+      <fieldset class="md-fs"><legend>Identidade</legend><div class="row wrap" style="gap:8px"><div class="field grow" style="margin:0"><label for="cp-name">Sobrenome na camisa</label><input id="cp-name" class="input" maxlength="18" value="${esc(P.name)}" placeholder="Ex.: Silva"></div>
+        <div class="field" style="margin:0;width:90px"><label for="cp-num">Nº</label><input id="cp-num" class="input" type="number" min="1" max="99" value="${P.num}"></div></div>
+        <div class="opt-list row" style="margin-top:8px">${[['D', 'Pé direito'], ['E', 'Pé esquerdo']].map(([k, l]) => `<button class="opt ${P.foot === k ? 'on' : ''}" data-a="cpSet" data-k="foot" data-v="${k}"><b>${l}</b></button>`).join('')}</div></fieldset>
+      <fieldset class="md-fs"><legend>País</legend><div class="pick-grid nat">${LG_NATS.map(([c, n]) => `<button class="pick ${P.nat === c ? 'on' : ''}" data-a="cpSet" data-k="nat" data-v="${c}" aria-pressed="${P.nat === c}">${wcFlag(c, 20) || '<span class="flag-x"></span>'}<span>${esc(n)}</span></button>`).join('')}</div></fieldset>
       <fieldset class="md-fs"><legend>Posição</legend><div class="pick-grid">${CP_POS.map(([k, l]) => `<button class="pick ${P.pos === k ? 'on' : ''}" data-a="cpSet" data-k="pos" data-v="${k}" aria-pressed="${P.pos === k}"><b>${k}</b><span>${l}</span></button>`).join('')}</div></fieldset>
-      <fieldset class="md-fs"><legend>Nacionalidade <span class="opt-tag">você começa num clube pequeno do seu país</span></legend><div class="pick-grid nat">${LG_NATS.map(([c, n]) => `<button class="pick ${P.nat === c ? 'on' : ''}" data-a="cpSet" data-k="nat" data-v="${c}" aria-pressed="${P.nat === c}">${wcFlag(c, 20) || '<span class="flag-x"></span>'}<span>${esc(n)}</span></button>`).join('')}</div></fieldset>
-      <fieldset class="md-fs"><legend>Pé bom</legend><div class="opt-list row">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="opt ${P.foot === k ? 'on' : ''}" data-a="cpSet" data-k="foot" data-v="${k}"><b>${l}</b></button>`).join('')}</div></fieldset>
-      <div class="md-cta"><button class="btn gold lg" data-a="cpBegin">⚽ Começar aos 16 anos</button></div></div>
-      <div class="lg-side"><div class="lg-card cu"><div class="lg-o"><b>?</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name || 'Seu craque')}</div><div class="lg-sub">${wcFlag(P.nat, 16)} ${esc(natN)} · pé ${P.foot === 'E' ? 'esquerdo' : 'direito'}</div>
-        <p class="lg-hint">O overall aparece na estreia. O potencial só a carreira revela.</p></div></div></div></div>`;
+      <fieldset class="md-fs"><legend>Ritmo das decisões <span class="opt-tag">a simulação é a mesma; muda quantas vezes você decide</span></legend><div class="opt-list row wrap3">${CP_PACE.map(([k, l, d]) => `<button class="opt ${P.pace === k ? 'on' : ''}" data-a="cpSet" data-k="pace" data-v="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div></fieldset>
+      <div class="md-cta"><button class="btn gold lg" data-a="cpNext">Escolher o clube →</button></div></div>
+      <div class="lg-side"><div class="cp-shirt"><div class="cp-shirt-n">${esc(P.num)}</div><div class="cp-shirt-name">${esc((P.name || 'Silva').toUpperCase())}</div></div><p class="muted" style="text-align:center;font-size:13px">${wcFlag(P.nat, 16)} ${esc(natN(P.nat))} · ${esc((CP_POS.find((x) => x[0] === P.pos) || [0, ''])[1])} · pé ${P.foot === 'E' ? 'esquerdo' : 'direito'}</p></div></div></div>`;
   }
-  const C = P.C, s = C.cur;
+  if (P.step === 'club') {
+    const opts = [...cpLevelClubs(P.nat, 1).map((c) => [c, 1]), ...cpLevelClubs(P.nat, 2).slice(0, 4).map((c) => [c, 2])];
+    return `<div class="page md-page">${top}<div class="panel md-form"><h2 class="md-h">Onde ${esc(P.name)} começa?</h2><p class="muted md-lede">Um clube pequeno dá minutos; um maior dá vitrine, mas a chance de jogar é menor. Overall inicial: <b>${P.r0}</b>.</p>
+      <div class="cp-clubs">${opts.map(([c, l]) => { const sh = cpShare(P.r0, l, 16); return `<button class="cp-club" data-a="cpPickClub" data-club="${esc(c)}" data-lvl="${l}">${cpCrest(c, 44)}<span class="grow"><b>${esc(c)}</b><small>${'★'.repeat(l)}${'☆'.repeat(5 - l)} · seria ${cpRole(sh)}</small></span><i class="cp-min" style="--w:${Math.round(sh * 100)}%"></i></button>`; }).join('')}</div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" data-a="cpSet" data-k="step" data-v="create">‹ Voltar</button></div></div></div>`;
+  }
+  const C = P.C, last = C.seasons[C.seasons.length - 1];
   let action = '';
-  if (C.done) action = `<div class="panel lg-verdict"><div class="muted up">Fim da carreira · veredito</div><div class="disp">${C.verdict[0]}</div><p>${esc(C.verdict[1])}</p><div class="row wrap" style="gap:8px;justify-content:center"><button class="btn primary" data-a="openCopeiro">Nova carreira</button><button class="btn" data-a="cpBack">Menu</button></div></div>`;
-  else if (C.phase === 'first') action = `<div class="panel cp-act"><div class="grow"><b>Temporada ${C.year}</b> · ${C.age} anos · ${esc(C.club)}${C.ban ? ' · <span style="color:var(--loss)">suspenso</span>' : ''}</div><button class="btn gold lg" data-a="cpPlay">▶ Jogar o 1º turno</button></div>`;
-  else if (C.phase === 'choice') action = `<div class="panel"><h3>Meio da temporada <span class="sub">${s.ap} jogos, ${s.g} gols e ${s.a} assistências no 1º turno · escolha o que fazer</span></h3><div class="cp-cards">${C.card.map((k) => { const e = CP_EVENTS.find((x) => x.k === k); return `<button class="cp-card ${k === 'dope' ? 'risk' : ''}" data-a="cpChoose" data-k="${k}"><b>${esc(e.t)}</b><span>${esc(e.d)}</span></button>`; }).join('')}</div></div>`;
-  else if (C.phase === 'second') action = `<div class="panel cp-act"><div class="grow">${C.last ? `<div>📰 ${esc(C.last)}</div>` : ''}<div class="muted">Overall agora: <b>${C.r}</b></div></div><button class="btn gold lg" data-a="cpPlay">▶ Jogar o 2º turno</button></div>`;
-  else if (C.phase === 'window') { const L = C.seasons[C.seasons.length - 1];
-    action = `<div class="panel"><h3>Janela de transferências <span class="sub">fim de ${L.year}: ${L.ap} jogos · ${L.g} gols · ${L.a} assist. · overall ${C.r}</span></h3>${L.tit.length ? `<div class="row wrap" style="gap:4px;margin-bottom:8px">${L.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
-      <div class="col" style="gap:6px">${C.offers.map((o, i) => `<div class="cp-offer"><div class="grow"><b>${esc(o.club)}</b><small>${'★'.repeat(o.lvl)}${'☆'.repeat(5 - o.lvl)} · seria ${o.play} · ${o.wage} mil/sem</small></div><button class="btn sm primary" data-a="cpMove" data-i="${i}">Transferir</button></div>`).join('') || '<div class="muted">Nenhuma proposta nesta janela.</div>'}
-      <div class="cp-offer"><div class="grow"><b>Ficar no ${esc(C.club)}</b><small>${'★'.repeat(C.lvl)}${'☆'.repeat(5 - C.lvl)}</small></div><button class="btn sm" data-a="cpMove" data-i="-1">Ficar</button></div></div>
-      ${C.age >= 33 ? '<div style="margin-top:8px"><button class="btn sm" data-a="cpRetire">Pendurar as chuteiras</button></div>' : ''}</div>`; }
-  const rows = C.seasons.slice().reverse().map((x) => `<tr><td>${x.year}</td><td>${x.age}</td><td>${esc(x.club)}${x.move ? ` <span class="muted">→ ${esc(x.move)}</span>` : ''}</td><td class="n"><b>${x.r}</b></td><td class="n">${x.ap}</td><td class="n">${x.g}</td><td class="n">${x.a}</td><td>${x.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join(' ')}</td></tr>`).join('');
-  const news = (C.phase === 'window' || C.done ? (C.seasons[C.seasons.length - 1] || {}).news : s && s.news) || [];
+  if (C.done) {
+    const sc = cpScore(C), rk = cpRank(sc);
+    action = `<div class="panel cp-final"><div class="cp-final-card"><div class="cp-fc-top">${cpCrest(C.clubs[C.clubs.length - 1], 40)}<div class="grow"><div class="cp-fc-name">${esc(P.name)}</div><div class="cp-fc-sub">${wcFlag(P.nat, 14)} ${esc(natN(P.nat))} · ${P.pos} · nº ${P.num}</div></div><div class="cp-fc-ovr"><b>${C.best}</b><span>melhor OVR</span></div></div>
+        <div class="cp-fc-rank">${rk[0]}</div><p>${esc(rk[1])}${C.dopeCaught ? ' A mancha do doping ficou na biografia.' : ''}</p>
+        <div class="cp-fc-stats"><div><b>${C.tot.ap}</b><span>jogos</span></div><div><b>${C.tot.g}</b><span>gols</span></div><div><b>${C.tot.a}</b><span>assist.</span></div><div><b>${C.tot.tit}</b><span>títulos</span></div><div><b>${C.tot.caps}</b><span>seleção</span></div><div><b>${sc}</b><span>pontos</span></div></div>
+        <div class="cp-fc-clubs">${C.clubs.map((c) => `<span>${cpCrest(c, 22)}${esc(c)}</span>`).join('<i>→</i>')}</div></div>
+      <div class="row wrap" style="gap:8px;justify-content:center;margin-top:12px"><button class="btn" data-a="cpShare">Copiar resumo</button><button class="btn primary" data-a="openCopeiro">Nova carreira</button></div></div>`;
+  } else if (C.phase === 'event') {
+    const s = C.cur;
+    action = `<div class="panel"><h3>Meio da temporada ${C.year} <span class="sub">${s.ap} jogos, ${s.g} gols, ${s.a} assist. no 1º turno</span></h3><div class="cp-cards">${C.card.map((k) => { const e = CP_EVENTS.find((x) => x.k === k); return `<button class="cp-card ${k === 'dope' ? 'risk' : ''}" data-a="cpChoose" data-k="${k}"><b>${esc(e.t)}</b><span>${esc(e.d)}</span></button>`; }).join('')}</div></div>`;
+  } else if (C.phase === 'window') {
+    action = `<div class="panel"><h3>Decisão de carreira <span class="sub">fim de ${last.year} · ${C.age} anos · OVR ${C.r} · POT ${C.pot}</span></h3>${C.last ? `<p class="muted" style="margin:0 0 8px">📰 ${esc(C.last)}</p>` : ''}
+      <div class="cp-paths">${C.offers.map((o, i) => `<button class="cp-path ${o.kind}" data-a="cpPath" data-i="${i}"><div class="cp-ph">${cpCrest(o.club, 36)}<div class="grow"><small>${o.kind === 'stay' ? 'Ficar' : o.kind === 'loan' ? 'Empréstimo (1 temporada)' : 'Transferência'}</small><b>${esc(o.club)}</b></div><span class="cp-lv">${'★'.repeat(o.lvl)}</span></div>
+        <div class="cp-pc"><span>Papel</span><b>${o.role}</b></div><div class="cp-pc"><span>Evolução provável</span><b>${o.grow > 0 ? '+' : ''}${o.grow} OVR</b></div><div class="cp-pc"><span>Chance de título</span><b>${o.titles}%</b></div><div class="cp-pc"><span>Salário</span><b>${o.wage} mil/sem</b></div></button>`).join('')}</div>
+      ${C.age >= 33 ? '<div style="margin-top:8px"><button class="btn sm" data-a="cpRetire">Pendurar as chuteiras</button></div>' : ''}</div>`;
+  } else {
+    action = `<div class="panel cp-act"><div class="grow"><b>Temporada ${C.year}</b> · ${C.age} anos · ${cpCrest(C.club, 18)} ${esc(C.club)}${C.loanFrom ? ' (emprestado)' : ''}${C.ban ? ' · <span style="color:var(--loss)">suspenso</span>' : ''}</div>
+      <button class="btn gold" data-a="cpSeason">▶ Jogar temporada</button><button class="btn" data-a="cpToDecision">⏩ Até a próxima decisão</button><button class="btn ghost" data-a="cpAuto">⏭ Até a aposentadoria</button></div>`;
+  }
+  const rows = C.seasons.slice().reverse().map((x) => `<tr><td>${x.year}</td><td>${x.age}</td><td><span class="cp-cl">${cpCrest(x.club, 18)}${esc(x.club)}${x.loan ? ' <small class="muted">emp.</small>' : ''}</span>${x.move ? ` <span class="muted">→ ${esc(x.move)}</span>` : ''}</td><td class="n"><b>${x.r}</b></td><td class="n">${x.ap}</td><td class="n">${x.st}</td><td class="n">${x.g}</td><td class="n">${x.a}</td><td class="n">${x.pos}º</td><td class="n">${x.inj ? x.inj + 'sem' : '—'}</td><td class="n">${cpMoney(x.val)}</td><td>${x.tit.map((t) => `<span class="chip">${esc(t)}</span>`).join(' ')}</td></tr>`).join('');
+  const news = (C.phase === 'event' ? C.cur.news : last && last.news) || [];
   return `<div class="page md-page">${top}<div class="lg-wrap"><div class="col" style="gap:12px">${action}
-      ${news.length ? `<div class="panel lg-news"><div class="muted up" style="font-size:11px">Manchetes</div>${news.map((n) => `<div class="lg-hl">📰 ${esc(n)}</div>`).join('')}</div>` : ''}
-      <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} pela seleção</span></h3>${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">G</th><th class="n">A</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A primeira temporada vai começar.</div>'}</div></div>
-    <div class="lg-side"><div class="lg-card ${C.r >= 88 ? 'sp' : C.r >= 80 ? 'au' : C.r >= 70 ? 'ag' : 'cu'}"><div class="lg-o"><b>${C.r}</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name)}</div><div class="lg-sub">${wcFlag(P.nat, 16)} ${C.age} anos · ${esc(C.club)}</div>
-      <div class="lg-at"><div><span>REP</span><b>${Math.round(C.rep)}</b></div><div><span>MORAL</span><b>${Math.round(C.mor)}</b></div><div><span>TÍT.</span><b>${C.tot.tit}</b></div><div><span>GOLS</span><b>${C.tot.g}</b></div></div></div>
+      ${news.length && !C.done ? `<div class="panel lg-news"><div class="muted" style="font-size:12px">Manchetes</div>${news.map((n) => `<div class="lg-hl">📰 ${esc(n)}</div>`).join('')}</div>` : ''}
+      <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} pela seleção</span></h3>${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">Tit.</th><th class="n">G</th><th class="n">A</th><th class="n">Liga</th><th class="n">Lesão</th><th class="n">Valor</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A primeira temporada vai começar.</div>'}</div></div>
+    <div class="lg-side"><div class="lg-card ${C.r >= 88 ? 'sp' : C.r >= 80 ? 'au' : C.r >= 70 ? 'ag' : 'cu'}"><div class="lg-o"><b>${C.r}</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name)}</div><div class="lg-sub">${wcFlag(P.nat, 16)} nº ${P.num} · ${C.age} anos</div>
+      <div class="lg-at"><div><span>POT</span><b>${C.pot}</b></div><div><span>VALOR</span><b style="font-size:14px">${cpMoney(last ? last.val : cpValue(C.r, C.age, C.lvl))}</b></div><div><span>TÍT.</span><b>${C.tot.tit}</b></div><div><span>GOLS</span><b>${C.tot.g}</b></div></div></div>
       <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3>${trophyShelf(C.trophies)}
       <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
 }
@@ -21937,14 +22162,24 @@ act('lkSave', () => {
 });
 
 // ------------------------------------------------------------------ admin: inject money with a code
-const ADMIN_CODE = '071212';
+// the admin key changes every 4 hours (windows start at 00h, 04h, 08h, 12h, 16h and 20h, Brasília time).
+// The same recipe runs in the private "Chave do Admin" page, which shows the current key.
+const ADMIN_SEED = 'ultra-manager:admin:9c41e7b2', ADMIN_WIN = 4 * 3600e3, ADMIN_TZ = -3 * 3600e3;
+function cyrb53(str, seed = 0) { let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed; for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return 4294967296 * (2097151 & h2) + (h1 >>> 0); }
+const admWindow = (t = Date.now()) => Math.floor((t + ADMIN_TZ) / ADMIN_WIN);
+const adminKeyFor = (w) => String(cyrb53(ADMIN_SEED + ':' + w) % 1000000).padStart(6, '0');
+const adminKey = () => adminKeyFor(admWindow());
+const adminKeyUntil = () => new Date((admWindow() + 1) * ADMIN_WIN - ADMIN_TZ);
+// the previous key still works for 10 minutes after the change, so nobody is cut off mid-typing
+function adminKeyOk(v) { v = String(v || '').replace(/\D/g, ''); const w = admWindow(); return v.length === 6 && (v === adminKeyFor(w) || (v === adminKeyFor(w - 1) && (Date.now() + ADMIN_TZ) % ADMIN_WIN < 10 * 60e3)); }
+const ADMIN_CODE = null; // retired: the fixed code was replaced by the 4-hour key
 const ADMIN_AMOUNTS = [[1e6, '€1 mi'], [10e6, '€10 mi'], [50e6, '€50 mi'], [100e6, '€100 mi'], [500e6, '€500 mi'], [1e9, '€1 bi']];
 act('adminOpen', () => {
   closeAllModals();
   UI.adm = { ok: false, amt: 50e6 };
   openModal(() => {
     const A = UI.adm, t = S.teams[S.user.team];
-    if (!A.ok) return modalShell('🔐 Admin', `<p class="muted" style="margin:0 0 12px">Digite o código para liberar o painel.</p><div class="field"><label for="adm-code">Código</label><input id="adm-code" class="input" type="password" inputmode="numeric" autocomplete="off" maxlength="12" data-a="admCode" data-live="1"></div><div id="adm-msg" class="muted" style="color:var(--loss);min-height:20px;margin-top:6px"></div>`, '<button class="btn" data-a="closeModal">Cancelar</button><button class="btn gold" data-a="admCheck">Entrar</button>');
+    if (!A.ok) return modalShell('🔐 Admin', `<p class="muted" style="margin:0 0 12px">Digite a chave de admin. Ela tem 6 números e muda a cada 4 horas.</p><div class="field"><label for="adm-code">Chave</label><input id="adm-code" class="input" type="password" inputmode="numeric" autocomplete="off" maxlength="12" data-a="admCode" data-live="1"></div><div id="adm-msg" class="muted" style="color:var(--loss);min-height:20px;margin-top:6px"></div>`, '<button class="btn" data-a="closeModal">Cancelar</button><button class="btn gold" data-a="admCheck">Entrar</button>');
     const tab = A.tab || 'money';
     const tabs = `<div class="seg" style="margin-bottom:12px">${[['money', '💰 Dinheiro'], ['make', '🧬 Criar jogador'], ['icons', '⭐ Ícones']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="admTab" data-v="${k}">${l}</button>`).join('')}</div>`;
     if (tab === 'make') return modalShell('🔐 Admin', tabs + admMakeTab(), '<button class="btn" data-a="closeModal">Fechar</button>');
@@ -22041,7 +22276,7 @@ act('admIcon', async (el) => {
 act('admCode', (el) => { UI.adm.code = el.value; });
 act('admCheck', () => {
   const v = ($('#adm-code').value || '').trim();
-  if (v === ADMIN_CODE) { UI.adm.ok = true; refreshModal(); } else { const m = $('#adm-msg'); if (m) m.textContent = 'Código incorreto.'; }
+  if (adminKeyOk(v)) { UI.adm.ok = true; refreshModal(); } else { const m = $('#adm-msg'); if (m) m.textContent = 'Chave incorreta ou vencida. A chave muda a cada 4 horas.'; }
 });
 act('admAmt', (el) => { UI.adm.amt = +el.dataset.v; refreshModal(); });
 act('admInject', async () => {
