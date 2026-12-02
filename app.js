@@ -8716,10 +8716,16 @@ function accRules() {
   const L = ACCESS_LOCAL;
   return { mode: L.mode || ACCESS.mode || 'open', allow: [...(ACCESS.allow || []), ...(L.allow || [])].map(accNorm).filter(Boolean), deny: [...(ACCESS.deny || []), ...(L.deny || [])].map(accNorm).filter(Boolean) };
 }
+// device lock: once someone types a blocked name on this device, every account on it stays out until the admin frees it
+// (a browser cannot see or block an IP address; this marks the device instead: storage + a long-lived cookie)
+function devLock() { try { const j = JSON.parse(localStorage.getItem('um-devlock') || 'null'); if (j) return j; } catch (e) { /* */ } return /(?:^|; )umdl=/.test(document.cookie) ? { u: decodeURIComponent((document.cookie.match(/umdl=([^;]*)/) || [])[1] || '') } : null; }
+function devLockSet(u) { const j = { u, at: Date.now() }; try { localStorage.setItem('um-devlock', JSON.stringify(j)); } catch (e) { /* */ } try { document.cookie = `umdl=${encodeURIComponent(u)}; max-age=${60 * 60 * 24 * 3650}; path=/; SameSite=Lax`; } catch (e) { /* */ } }
+function devLockClear() { try { localStorage.removeItem('um-devlock'); } catch (e) { /* */ } try { document.cookie = 'umdl=; max-age=0; path=/'; } catch (e) { /* */ } }
 function accCheck(a) {
   if (!a) return { ok: false, why: '' };
+  if (devLock()) return { ok: false, why: 'dev' };
   const R = accRules(), keys = [accNorm(a.u), accNorm(a.e)].filter(Boolean);
-  if (keys.some((k) => R.deny.includes(k))) return { ok: false, why: 'deny' };
+  if (keys.some((k) => R.deny.includes(k))) { devLockSet(a.u); return { ok: false, why: 'deny' }; }
   if (R.mode === 'whitelist' && !keys.some((k) => R.allow.includes(k))) return { ok: false, why: 'wl' };
   return { ok: true };
 }
@@ -8733,24 +8739,27 @@ function accEnter(a) { ACC_SESS = a.u; try { sessionStorage.setItem('um-sess', a
 function viewLogin() {
   const A = UI.acc || (UI.acc = { mode: ACC.list.length ? 'pick' : 'new', msg: '' });
   const blocked = (a) => { const c = accCheck(a); return c.ok ? '' : c.why === 'deny' ? 'bloqueado' : 'fora da lista'; };
-  const head = `<div class="login-brand"><div class="logo-mark">UM</div><div class="title-xl" style="font-size:clamp(34px,6vw,64px)">ULTRA<span class="b">MANAGER</span></div></div>`;
+  const head = `<div class="login-brand"><div class="title-xl">ULTRA<span class="b">MANAGER</span></div><p class="login-tag">Seu clube, sua carreira, no gramado.</p></div>`;
   let body;
-  if (A.mode === 'new') {
-    body = `<h2 class="disp" style="margin:0 0 4px">Criar conta</h2><p class="muted" style="margin:0 0 14px">Só o nome de usuário é obrigatório. E-mail e senha são opcionais.</p>
+  const DL = devLock();
+  if (DL) {
+    body = `<h2 class="login-h">Acesso bloqueado</h2><p class="muted login-sub" style="margin-bottom:0">Este aparelho foi bloqueado pelo administrador. Nenhuma conta entra por aqui até ele liberar.</p>`;
+  } else if (A.mode === 'new') {
+    body = `<h2 class="login-h">Criar conta</h2><p class="muted login-sub">Só o nome de usuário é obrigatório.</p>
       <div class="field"><label for="acc-u">Nome de usuário</label><input id="acc-u" class="input" maxlength="20" autocomplete="username" placeholder="ex.: lucas10"></div>
-      <div class="field"><label for="acc-e">E-mail <span class="muted">(opcional)</span></label><input id="acc-e" class="input" type="email" autocomplete="email" placeholder="voce@email.com"></div>
-      <div class="field"><label for="acc-p">Senha <span class="muted">(opcional)</span></label><input id="acc-p" class="input" type="password" autocomplete="new-password" placeholder="deixe em branco para entrar sem senha"></div>
-      <div class="row wrap" style="gap:8px;margin-top:12px">${ACC.list.length ? '<button class="btn" data-a="accMode" data-v="pick">Voltar</button>' : ''}<span class="grow"></span><button class="btn primary" data-a="accCreate">Criar conta e entrar</button></div>`;
+      <div class="field"><label for="acc-e">E-mail <span class="opt-tag">opcional</span></label><input id="acc-e" class="input" type="email" autocomplete="email" placeholder="voce@email.com"></div>
+      <div class="field"><label for="acc-p">Senha <span class="opt-tag">opcional</span></label><input id="acc-p" class="input" type="password" autocomplete="new-password" placeholder="Em branco: entra sem senha"></div>
+      <button class="btn primary lg login-go" data-a="accCreate">Criar conta e entrar</button>${ACC.list.length ? '<button class="btn ghost login-alt" data-a="accMode" data-v="pick">Já tenho conta neste aparelho</button>' : ''}`;
   } else if (A.mode === 'pass') {
     const a = ACC.list.find((x) => x.u === A.u);
-    body = `<h2 class="disp" style="margin:0 0 12px">Entrar como ${esc(a ? a.u : '')}</h2><div class="field"><label for="acc-pw">Senha</label><input id="acc-pw" class="input" type="password" autocomplete="current-password"></div>
-      <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn" data-a="accMode" data-v="pick">Voltar</button><span class="grow"></span><button class="btn primary" data-a="accLogin">Entrar</button></div>`;
+    body = `<h2 class="login-h">Olá, ${esc(a ? a.u : '')}</h2><p class="muted login-sub">Digite sua senha para entrar.</p><div class="field"><label for="acc-pw">Senha</label><input id="acc-pw" class="input" type="password" autocomplete="current-password"></div>
+      <button class="btn primary lg login-go" data-a="accLogin">Entrar</button><button class="btn ghost login-alt" data-a="accMode" data-v="pick">Voltar</button>`;
   } else {
-    body = `<h2 class="disp" style="margin:0 0 12px">Quem está jogando?</h2><div class="col" style="gap:8px">${ACC.list.map((a) => { const b = blocked(a); return `<button class="acc-card ${b ? 'blk' : ''}" data-a="accPick" data-u="${esc(a.u)}" ${b ? 'disabled' : ''}><span class="acc-ava">${esc(a.u[0].toUpperCase())}</span><span class="grow"><b>${esc(a.u)}</b><small>${a.e ? esc(a.e) : 'sem e-mail'}${a.h ? ' · 🔒 com senha' : ''}${b ? ` · ${b}` : ''}</small></span><span>›</span></button>`; }).join('')}</div>
-      <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn" data-a="accMode" data-v="new">＋ Criar outra conta</button></div>`;
+    body = `<h2 class="login-h">Quem está jogando?</h2><div class="col" style="gap:8px;margin-top:14px">${ACC.list.map((a) => { const b = blocked(a); return `<button class="acc-card ${b ? 'blk' : ''}" data-a="accPick" data-u="${esc(a.u)}" ${b ? 'disabled' : ''}><span class="acc-ava">${esc(a.u[0].toUpperCase())}</span><span class="grow"><b>${esc(a.u)}</b><small>${a.e ? esc(a.e) : 'sem e-mail'}${a.h ? ' · 🔒 com senha' : ''}${b ? ` · ${b}` : ''}</small></span><span>›</span></button>`; }).join('')}</div>
+      <button class="btn ghost login-alt" data-a="accMode" data-v="new">＋ Criar outra conta</button>`;
   }
   return `<div class="login"><canvas class="start-fx" aria-hidden="true"></canvas><div class="login-box">${head}<div class="panel login-panel">${body}${A.msg ? `<div class="login-msg">${esc(A.msg)}</div>` : ''}</div>
-    <button class="btn sm ghost login-adm" data-a="accAdmin">🔐 Acesso</button></div></div>`;
+    <button class="login-adm" data-a="accAdmin">Administração de acesso</button></div></div>`;
 }
 act('accMode', (el) => { UI.acc = { mode: el.dataset.v, msg: '' }; render(); });
 act('accCreate', async () => {
@@ -8785,9 +8794,9 @@ act('accAdmin', () => {
     const D = UI.aad;
     if (!D.ok) return modalShell('🔐 Lista de acesso', `<p class="muted" style="margin:0 0 12px">Código do administrador.</p><input id="aad-code" class="input" type="password" style="width:100%"><div id="aad-msg" class="muted" style="margin-top:6px"></div>`,
       '<button class="btn" data-a="closeModal">Fechar</button><button class="btn primary" data-a="aadCheck">Entrar</button>');
-    const R = accRules(), L = ACCESS_LOCAL, mode = L.mode || ACCESS.mode || 'open';
+    const R = accRules(), L = ACCESS_LOCAL, mode = L.mode || ACCESS.mode || 'open', DL = devLock();
     const json = JSON.stringify({ mode, allow: [...new Set([...(ACCESS.allow || []), ...(L.allow || [])])], deny: [...new Set([...(ACCESS.deny || []), ...(L.deny || [])])] }, null, 2);
-    return modalShell('🔐 Lista de acesso', `<div class="row wrap" style="gap:8px;align-items:center"><span class="muted">Quem pode entrar:</span>${[['open', 'Todos (menos a blacklist)'], ['whitelist', 'Só a whitelist']].map(([k, l]) => `<button class="btn sm ${mode === k ? 'primary' : ''}" data-a="aadMode" data-v="${k}">${l}</button>`).join('')}</div>
+    return modalShell('🔐 Lista de acesso', `${DL ? `<div class="aad-lock"><div class="grow"><b>Este aparelho está bloqueado.</b><div class="muted" style="font-size:13px">Alguém tentou entrar aqui como “${esc(DL.u || '?')}”, um nome da blacklist.</div></div><button class="btn" data-a="aadUnlock">Desbloquear este aparelho</button></div>` : ''}<div class="row wrap" style="gap:8px;align-items:center"><span class="muted">Quem pode entrar:</span>${[['open', 'Todos (menos a blacklist)'], ['whitelist', 'Só a whitelist']].map(([k, l]) => `<button class="btn sm ${mode === k ? 'primary' : ''}" data-a="aadMode" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="grid g2" style="gap:12px;margin-top:12px"><div><label class="muted up" style="font-size:11px">✅ Whitelist (um usuário ou e-mail por linha)</label><textarea id="aad-allow" class="input" rows="7" style="width:100%">${esc([...new Set([...(ACCESS.allow || []), ...(L.allow || [])])].join('\n'))}</textarea></div>
         <div><label class="muted up" style="font-size:11px">⛔ Blacklist (bloqueados)</label><textarea id="aad-deny" class="input" rows="7" style="width:100%">${esc([...new Set([...(ACCESS.deny || []), ...(L.deny || [])])].join('\n'))}</textarea></div></div>
       <p class="muted" style="font-size:12px">Salvar aplica neste aparelho na hora. Para valer para <b>todo mundo</b>, copie o JSON e cole no arquivo <code>access.json</code> do repositório (botão “Editar no GitHub”). As contas ficam em cada aparelho; a lista vale para o nome de usuário e o e-mail.</p>
@@ -8798,6 +8807,7 @@ act('accAdmin', () => {
   setTimeout(() => { const i = $('#aad-code'); if (i) { i.focus(); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ACT.aadCheck(); }); } }, 40);
 });
 act('aadCheck', () => { if (($('#aad-code').value || '').trim() === ADMIN_CODE) { UI.aad.ok = true; refreshModal(); } else { const m = $('#aad-msg'); if (m) m.textContent = 'Código incorreto.'; } });
+act('aadUnlock', () => { devLockClear(); UI.acc = null; toast('Aparelho desbloqueado.'); refreshModal(); render(); });
 act('aadMode', (el) => { ACCESS_LOCAL.mode = el.dataset.v; try { localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); } catch (e) { /* */ } refreshModal(); });
 act('aadSave', () => {
   const lines = (id) => ($(id).value || '').split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
@@ -8806,7 +8816,7 @@ act('aadSave', () => {
   ACCESS.allow = ACCESS.allow.filter((x) => ACCESS_LOCAL.allow.includes(x)); ACCESS.deny = ACCESS.deny.filter((x) => ACCESS_LOCAL.deny.includes(x));
   try { localStorage.setItem('um-access-local', JSON.stringify(ACCESS_LOCAL)); localStorage.setItem('um-access', JSON.stringify(ACCESS)); } catch (e) { /* */ }
   toast('Lista de acesso salva neste aparelho.'); refreshModal();
-  if (!accOK()) { ACC_SESS = ''; UI.screen = 'start'; closeAllModals(); render(); }
+  if (!accOK()) { ACC_SESS = ''; UI.screen = 'start'; render(); } // the admin modal stays open (to unlock the device, if needed)
 });
 act('aadCopy', async () => {
   const L = ACCESS_LOCAL, j = JSON.stringify({ mode: L.mode || ACCESS.mode || 'open', allow: [...new Set([...(ACCESS.allow || []), ...(L.allow || [])])], deny: [...new Set([...(ACCESS.deny || []), ...(L.deny || [])])] }, null, 2);
@@ -8907,7 +8917,7 @@ function drRoll() {
 }
 act('drRoll', () => { drRoll(); render(); });
 act('drSkip', () => { const D = UI.dr; if (D.skips <= 0) return; D.skips--; drRoll(); render(); });
-act('drPick', (el) => { const D = UI.dr; D.pick = +el.dataset.k; render(); });
+act('drPick', (el) => { const D = UI.dr; D.pick = +el.dataset.k; render(); if (innerWidth < 860) setTimeout(() => { const p = document.querySelector('.dr-pitch'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 30); });
 act('drPlace', (el) => {
   const D = UI.dr, k = +el.dataset.slot; if (D.pick == null || D.roll == null || D.slots[k]) return;
   const sq = drSq(D.roll), p = sq.pl[D.pick];
@@ -8969,19 +8979,19 @@ function viewDraft() {
   const D = UI.dr, classic = D.mode === 'classic';
   const top = `<div class="md-top"><button class="btn" data-a="drBack">‹ Menu</button><div class="md-title"><span class="ic">🎲</span>Draft das Copas</div><span class="grow"></span>${D.step !== 'setup' ? `<span class="chip">${D.form} · ${({ df: 'Defensivo', eq: 'Equilibrado', of: 'Ofensivo' })[D.post]} · ${classic ? 'Clássico' : 'Almanaque'}</span>` : ''}</div>`;
   if (D.step === 'setup') {
-    const seg = (k, opts) => `<div class="row wrap" style="gap:6px">${opts.map(([v, l, s]) => `<button class="btn ${D[k] === v ? 'primary' : ''}" data-a="drSet" data-k="${k}" data-v="${v}">${l}${s ? `<small class="muted" style="display:block;font-size:11px">${s}</small>` : ''}</button>`).join('')}</div>`;
+    const seg = (k, opts) => `<div class="opt-list">${opts.map(([v, l, s]) => `<button class="opt ${D[k] === v ? 'on' : ''}" data-a="drSet" data-k="${k}" data-v="${v}" aria-pressed="${D[k] === v}"><b>${l}</b>${s ? `<small>${s}</small>` : ''}</button>`).join('')}</div>`;
     return `<div class="page md-page">${top}<div class="panel md-hero"><h2 class="disp" style="margin:0">Monte uma seleção com craques de várias Copas e tente ser campeão</h2>
       <p class="muted">A cada rodada o dado sorteia uma seleção histórica (${WC_SQUADS.length} elencos, de 1950 a 2022). Você escolhe <b>um</b> jogador dela e uma posição livre no seu time. Com 11 escalados, sua seleção joga a Copa: 3 jogos de grupo e 4 de mata-mata.</p></div>
-      <div class="grid g3" style="gap:12px"><div class="panel"><h3>Esquema</h3>${seg('form', Object.keys(DR_FORMS).map((f) => [f, f]))}</div>
-        <div class="panel"><h3>Postura</h3>${seg('post', [['df', 'Defensivo', 'sofre e marca menos'], ['eq', 'Equilibrado', ''], ['of', 'Ofensivo', 'marca e sofre mais']])}</div>
-        <div class="panel"><h3>Modo</h3>${seg('mode', [['classic', 'Clássico', 'mostra o overall · 3 pulos'], ['alm', 'Almanaque', 'sem overall · 1 pulo']])}</div></div>
-      <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn gold lg" data-a="drStart">🎲 Começar o draft</button></div></div>`;
+      <div class="md-setup"><div class="panel"><h3>Esquema</h3>${seg('form', [['4-3-3', '4-3-3', 'Três atacantes'], ['4-4-2', '4-4-2', 'Dois centroavantes'], ['4-2-3-1', '4-2-3-1', 'Um meia de criação'], ['3-5-2', '3-5-2', 'Três zagueiros']])}</div>
+        <div class="panel"><h3>Postura</h3>${seg('post', [['df', 'Defensiva', 'Sofre e marca menos'], ['eq', 'Equilibrada', 'Sem ajuste'], ['of', 'Ofensiva', 'Marca e sofre mais']])}</div>
+        <div class="panel"><h3>Dificuldade</h3>${seg('mode', [['classic', 'Clássico', 'Mostra o overall, 3 pulos'], ['alm', 'Almanaque', 'Sem overall, 1 pulo']])}</div></div>
+      <div class="md-cta"><button class="btn gold lg" data-a="drStart">🎲 Começar o draft</button></div></div>`;
   }
   const pos = DR_FORMS[D.form], xy = DR_XY[D.form], P = drTeamPower(D.slots, D.form);
   const pickP = D.roll != null && D.pick != null ? drSq(D.roll).pl[D.pick] : null;
   const pitch = `<div class="dr-pitch">${pos.map((sp, i) => { const s = D.slots[i], fit = pickP && !s ? drFit(pickP.p, sp) : null;
     return `<button class="dr-slot ${s ? 'on' : ''} ${fit != null ? (fit === 0 ? 'ok' : fit > -7 ? 'meh' : 'bad') : ''}" style="left:${xy[i][0]}%;top:${xy[i][1]}%" data-a="drPlace" data-slot="${i}" ${s || !pickP ? 'disabled' : ''}>
-      <span class="dr-pos">${sp}</span>${s ? `<b>${esc(s.n)}</b><small>${wcFlag(s.c, 14)} ${s.y}${classic || D.step !== 'draft' ? ` · ${s.o + drFit(s.p, sp)}` : ''}</small>` : fit != null ? `<small>${classic ? pickP.o + fit : fit === 0 ? 'ideal' : fit > -7 ? 'improviso' : 'fora de posição'}</small>` : '<small>vago</small>'}</button>`; }).join('')}</div>`;
+      <span class="dr-pos">${sp}</span>${s ? `<b>${esc(s.n)}</b><small>${wcFlag(s.c, 14)} ${s.y}${classic || D.step !== 'draft' ? `<em>${s.o + drFit(s.p, sp)}</em>` : ''}</small>` : fit != null ? `<small>${fit === 0 ? (classic ? `ideal · ${pickP.o}` : 'ideal') : fit > -7 ? (classic ? `improviso · ${pickP.o + fit}` : 'improviso') : 'fora'}</small>` : ''}</button>`; }).join('')}</div>`;
   let side = '';
   if (D.step === 'draft') {
     const left = D.slots.filter((s) => !s).length;
@@ -9004,7 +9014,7 @@ function viewDraft() {
       ${C.champ ? `<div class="dr-end champ">🏆 CAMPEÃO DO MUNDO!</div>` : C.out ? `<div class="dr-end">Eliminado ${C.stage <= 3 ? 'na fase de grupos' : `— ${DR_STAGES[C.stage - 1].toLowerCase()}`}.</div>` : ''}
       <div class="row wrap" style="gap:8px;margin-top:12px">${next ? `<button class="btn gold lg grow" data-a="drPlay">▶ ${DR_STAGES[C.stage]}: ${wcFlag(next.c, 16)} ${esc(drLabel(next))}</button>` : `<button class="btn" data-a="drReplay">Jogar outra Copa com este time</button><button class="btn primary" data-a="drAgain">Novo draft</button>`}</div></div>`;
   }
-  return `<div class="page md-page">${top}<div class="dr-wrap"><div class="dr-left">${pitch}${D.step === 'draft' ? '' : `<div class="muted" style="font-size:12px;margin-top:6px">Overall com o ajuste de posição.</div>`}</div><div class="dr-right">${side}</div></div></div>`;
+  return `<div class="page md-page">${top}<div class="dr-wrap ${D.step === 'draft' ? 'drafting' : ''}"><div class="dr-left">${pitch}${D.step === 'draft' ? '' : `<div class="muted" style="font-size:12px;margin-top:6px">Overall com o ajuste de posição.</div>`}</div><div class="dr-right">${side}</div></div></div>`;
 }
 
 /* ===================== Lenda Híbrida (inspirado no Copero): roube 1 atributo de 8 lendas e viva a carreira ===================== */
@@ -9113,6 +9123,11 @@ function lgVerdict(C) {
 }
 act('lgNext', () => { lgSeason(); render(); });
 act('lgAll', () => { for (let i = 0; i < 30 && !UI.lg.car.done; i++) lgSeason(); render(); });
+function trophyShelf(list) {
+  if (!list.length) return '<span class="muted">Nenhum ainda.</span>';
+  const m = new Map(); for (const t of list) m.set(t, (m.get(t) || 0) + 1);
+  return `<div class="shelf">${[...m].sort((x, y) => y[1] - x[1]).map(([t, n]) => `<div class="shelf-i"><span>${esc(t)}</span>${n > 1 ? `<b>×${n}</b>` : ''}</div>`).join('')}</div>`;
+}
 function lgCard(v, pos, nm, sub) {
   const full = v.every((x) => x != null), o = full ? lgOvr(v, pos) : '?', tier = o >= 88 ? 'sp' : o >= 80 ? 'au' : o >= 70 ? 'ag' : 'cu';
   return `<div class="lg-card ${tier}"><div class="lg-o"><b>${o}</b><span>${pos}</span></div><div class="lg-nm">${esc(nm || 'SEU CRAQUE')}</div>${sub ? `<div class="lg-sub">${sub}</div>` : ''}
@@ -9130,15 +9145,15 @@ function viewLegend() {
   }
   if (L.step === 'create') {
     const v = L.got.map((g) => g.v);
-    const posBtns = Object.keys(LG_POS).map((p) => `<button class="btn sm ${L.pos === p ? 'primary' : ''}" data-a="lgSet" data-k="pos" data-v="${p}">${p} <small class="muted">${lgOvr(v, p)}</small></button>`).join('');
-    return `<div class="page md-page">${top}<div class="lg-wrap"><div class="panel"><h2 class="disp" style="margin-top:0">Seu craque</h2>
-      <div class="field"><label for="lg-name">Nome</label><input id="lg-name" class="input" maxlength="24" value="${esc(L.name)}" placeholder="nome do jogador"></div>
-      <div class="muted up" style="font-size:11px;margin-top:8px">Posição (o número é o overall nela)</div><div class="row wrap" style="gap:6px">${posBtns}</div>
-      <div class="muted up" style="font-size:11px;margin-top:10px">Nacionalidade</div><div class="row wrap" style="gap:6px">${LG_NATS.map(([c, n]) => `<button class="btn sm ${L.nat === c ? 'primary' : ''}" data-a="lgSet" data-k="nat" data-v="${c}">${wcFlag(c, 16)} ${esc(n)}</button>`).join('')}</div>
-      <div class="row wrap" style="gap:14px;margin-top:10px"><div><div class="muted up" style="font-size:11px">Pé</div><div class="row" style="gap:6px">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="btn sm ${L.foot === k ? 'primary' : ''}" data-a="lgSet" data-k="foot" data-v="${k}">${l}</button>`).join('')}</div></div>
-        <div><div class="muted up" style="font-size:11px">Camisa</div><div class="row wrap" style="gap:4px">${[7, 8, 9, 10, 11, 4, 3, 5].map((n) => `<button class="btn sm ${L.num === n ? 'primary' : ''}" data-a="lgSet" data-k="num" data-v="${n}">${n}</button>`).join('')}</div></div></div>
-      <p class="muted" style="font-size:13px">Você começa aos 16 anos num clube pequeno. O card é o teto: até onde o jogador pode chegar.</p>
-      <button class="btn gold lg" data-a="lgBegin">⚽ Começar a carreira</button></div>
+    const posBtns = Object.keys(LG_POS).map((p) => `<button class="pick ${L.pos === p ? 'on' : ''}" data-a="lgSet" data-k="pos" data-v="${p}" aria-pressed="${L.pos === p}"><b>${p}</b><span>${esc(LG_POS[p])}</span><em class="pick-o">${lgOvr(v, p)}</em></button>`).join('');
+    return `<div class="page md-page">${top}<div class="lg-wrap"><div class="panel md-form"><h2 class="md-h">Seu craque</h2>
+      <p class="muted md-lede">O card ao lado é o teto: até onde o jogador pode chegar. Você começa aos 16 anos num clube pequeno.</p>
+      <div class="field"><label for="lg-name">Nome</label><input id="lg-name" class="input" maxlength="24" value="${esc(L.name)}" placeholder="Como a torcida vai te chamar"></div>
+      <fieldset class="md-fs"><legend>Posição <span class="opt-tag">o número é o overall nela</span></legend><div class="pick-grid wide">${posBtns}</div></fieldset>
+      <fieldset class="md-fs"><legend>Nacionalidade</legend><div class="pick-grid nat">${LG_NATS.map(([c, n]) => `<button class="pick ${L.nat === c ? 'on' : ''}" data-a="lgSet" data-k="nat" data-v="${c}">${wcFlag(c, 20) || '<span class="flag-x"></span>'}<span>${esc(n)}</span></button>`).join('')}</div></fieldset>
+      <div class="row wrap" style="gap:16px"><fieldset class="md-fs"><legend>Pé bom</legend><div class="opt-list row">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="opt ${L.foot === k ? 'on' : ''}" data-a="lgSet" data-k="foot" data-v="${k}"><b>${l}</b></button>`).join('')}</div></fieldset>
+        <fieldset class="md-fs"><legend>Camisa</legend><div class="num-row">${[3, 4, 5, 7, 8, 9, 10, 11].map((n) => `<button class="num ${L.num === n ? 'on' : ''}" data-a="lgSet" data-k="num" data-v="${n}">${n}</button>`).join('')}</div></fieldset></div>
+      <div class="md-cta"><button class="btn gold lg" data-a="lgBegin">⚽ Começar a carreira</button></div></div>
       <div class="lg-side">${lgCard(v, L.pos, L.name, 'teto do jogador')}</div></div></div>`;
   }
   const C = L.car, last = C.seasons[C.seasons.length - 1];
@@ -9150,7 +9165,7 @@ function viewLegend() {
       <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} jogos pela seleção (${C.tot.ng} gols)</span></h3>
         ${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">G</th><th class="n">A</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A carreira começa agora.</div>'}</div></div>
     <div class="lg-side">${lgCard(L.got.map((g) => g.v), L.pos, L.name, `${wcFlag(L.nat, 16)} camisa ${L.num} · pé ${L.foot === 'E' ? 'esquerdo' : 'direito'}`)}
-      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3><div class="row wrap" style="gap:4px">${C.trophies.length ? C.trophies.map((t) => `<span class="chip">${esc(t)}</span>`).join('') : '<span class="muted">Nenhum ainda.</span>'}</div>
+      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3>${trophyShelf(C.trophies)}
         <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
 }
 
@@ -9241,13 +9256,16 @@ function viewCopeiro() {
   const P = UI.cp;
   const top = `<div class="md-top"><button class="btn" data-a="cpBack">‹ Menu</button><div class="md-title"><span class="ic">🏆</span>Modo Copeiro</div><span class="grow"></span></div>`;
   if (P.step === 'create') {
-    return `<div class="page md-page">${top}<div class="panel" style="max-width:760px"><h2 class="disp" style="margin-top:0">Crie seu jogador</h2>
-      <p class="muted" style="margin-top:0">Você não escolhe os atributos: o talento é uma surpresa. Você decide os treinos, as loucuras do meio da temporada e para onde se transferir.</p>
-      <div class="field"><label for="cp-name">Nome</label><input id="cp-name" class="input" maxlength="24" value="${esc(P.name)}" placeholder="nome do jogador"></div>
-      <div class="muted up" style="font-size:11px;margin-top:8px">Posição</div><div class="row wrap" style="gap:6px">${CP_POS.map(([k, l]) => `<button class="btn sm ${P.pos === k ? 'primary' : ''}" data-a="cpSet" data-k="pos" data-v="${k}">${l}</button>`).join('')}</div>
-      <div class="muted up" style="font-size:11px;margin-top:10px">Nacionalidade (você começa num clube pequeno do seu país)</div><div class="row wrap" style="gap:6px">${LG_NATS.map(([c, n]) => `<button class="btn sm ${P.nat === c ? 'primary' : ''}" data-a="cpSet" data-k="nat" data-v="${c}">${wcFlag(c, 16)} ${esc(n)}</button>`).join('')}</div>
-      <div class="muted up" style="font-size:11px;margin-top:10px">Pé</div><div class="row" style="gap:6px">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="btn sm ${P.foot === k ? 'primary' : ''}" data-a="cpSet" data-k="foot" data-v="${k}">${l}</button>`).join('')}</div>
-      <div style="margin-top:14px"><button class="btn gold lg" data-a="cpBegin">⚽ Começar aos 16 anos</button></div></div></div>`;
+    const natN = (LG_NATS.find((x) => x[0] === P.nat) || [0, ''])[1];
+    return `<div class="page md-page">${top}<div class="lg-wrap"><div class="panel md-form"><h2 class="md-h">Crie seu jogador</h2>
+      <p class="muted md-lede">O talento é surpresa: você não escolhe atributos. Você decide os treinos, as loucuras do meio da temporada e para onde se transferir.</p>
+      <div class="field"><label for="cp-name">Nome</label><input id="cp-name" class="input" maxlength="24" value="${esc(P.name)}" placeholder="Como a torcida vai te chamar"></div>
+      <fieldset class="md-fs"><legend>Posição</legend><div class="pick-grid">${CP_POS.map(([k, l]) => `<button class="pick ${P.pos === k ? 'on' : ''}" data-a="cpSet" data-k="pos" data-v="${k}" aria-pressed="${P.pos === k}"><b>${k}</b><span>${l}</span></button>`).join('')}</div></fieldset>
+      <fieldset class="md-fs"><legend>Nacionalidade <span class="opt-tag">você começa num clube pequeno do seu país</span></legend><div class="pick-grid nat">${LG_NATS.map(([c, n]) => `<button class="pick ${P.nat === c ? 'on' : ''}" data-a="cpSet" data-k="nat" data-v="${c}" aria-pressed="${P.nat === c}">${wcFlag(c, 20) || '<span class="flag-x"></span>'}<span>${esc(n)}</span></button>`).join('')}</div></fieldset>
+      <fieldset class="md-fs"><legend>Pé bom</legend><div class="opt-list row">${[['D', 'Direito'], ['E', 'Esquerdo']].map(([k, l]) => `<button class="opt ${P.foot === k ? 'on' : ''}" data-a="cpSet" data-k="foot" data-v="${k}"><b>${l}</b></button>`).join('')}</div></fieldset>
+      <div class="md-cta"><button class="btn gold lg" data-a="cpBegin">⚽ Começar aos 16 anos</button></div></div>
+      <div class="lg-side"><div class="lg-card cu"><div class="lg-o"><b>?</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name || 'Seu craque')}</div><div class="lg-sub">${wcFlag(P.nat, 16)} ${esc(natN)} · pé ${P.foot === 'E' ? 'esquerdo' : 'direito'}</div>
+        <p class="lg-hint">O overall aparece na estreia. O potencial só a carreira revela.</p></div></div></div></div>`;
   }
   const C = P.C, s = C.cur;
   let action = '';
@@ -9267,39 +9285,47 @@ function viewCopeiro() {
       <div class="panel"><h3>Carreira <span class="sub">${C.tot.ap} jogos · ${C.tot.g} gols · ${C.tot.a} assist. · ${C.tot.caps} pela seleção</span></h3>${rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ano</th><th>Idade</th><th>Clube</th><th class="n">OVR</th><th class="n">J</th><th class="n">G</th><th class="n">A</th><th>Títulos</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">A primeira temporada vai começar.</div>'}</div></div>
     <div class="lg-side"><div class="lg-card ${C.r >= 88 ? 'sp' : C.r >= 80 ? 'au' : C.r >= 70 ? 'ag' : 'cu'}"><div class="lg-o"><b>${C.r}</b><span>${P.pos}</span></div><div class="lg-nm">${esc(P.name)}</div><div class="lg-sub">${wcFlag(P.nat, 16)} ${C.age} anos · ${esc(C.club)}</div>
       <div class="lg-at"><div><span>REP</span><b>${Math.round(C.rep)}</b></div><div><span>MORAL</span><b>${Math.round(C.mor)}</b></div><div><span>TÍT.</span><b>${C.tot.tit}</b></div><div><span>GOLS</span><b>${C.tot.g}</b></div></div></div>
-      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3><div class="row wrap" style="gap:4px">${C.trophies.length ? C.trophies.map((t) => `<span class="chip">${esc(t)}</span>`).join('') : '<span class="muted">Nenhum ainda.</span>'}</div>
+      <div class="panel" style="margin-top:12px"><h3>Sala de troféus</h3>${trophyShelf(C.trophies)}
       <div class="grid g2" style="gap:6px;margin-top:8px"><div class="stat-tile"><div class="k">Bolas de Ouro</div><div class="v">${C.tot.bo}</div></div><div class="stat-tile"><div class="k">Copas do Mundo</div><div class="v">${C.tot.wc}</div></div></div></div></div></div></div>`;
 }
 
 function viewStart() {
-  const has = SAVES.length > 0;
+  const has = SAVES.length > 0, me = accCur();
   if (uiOn('fx')) setTimeout(() => StartFX.mount(), 0);
+  const tile = (a, ic, n, d) => `<button class="menu-btn tile" data-a="${a}"><span class="ic">${ic}</span><span class="tile-t">${n}</span><small>${d}</small></button>`;
+  const mini = (a, ic, n, extra = '') => `<button class="menu-btn mini" data-a="${a}"${extra}><span class="ic">${ic}</span><span>${n}</span></button>`;
   return `<div class="start"><canvas class="start-fx" aria-hidden="true"></canvas><div class="start-aura" aria-hidden="true"></div>
-    <div class="start-top"><div class="row"><div class="logo-mark">UM</div><span class="disp" style="font-size:20px;font-weight:700">ULTRA MANAGER</span><span class="grow"></span>${accCur() ? `<button class="chip acc-chip" data-a="accLogout" title="Trocar de conta">👤 ${esc(accCur().u)} · sair</button>` : ''}<button class="icon-btn" data-a="accAdmin" aria-label="Lista de acesso" title="Lista de acesso (admin)">🔐</button><button class="icon-btn mus-btn ${musPref() === 'off' ? 'off' : ''}" data-a="musicCycle" aria-label="Música" title="Música (clique para trocar o estilo)">${musPref() === 'off' ? '🔇' : '🎵'}</button></div>
-      <div class="row"></div></div>
+    <header class="start-top"><div class="st-brand"><div class="logo-mark">UM</div><span class="disp">ULTRA MANAGER</span></div>
+      <div class="st-tools">${me ? `<button class="st-acc" data-a="accLogout" title="Trocar de conta"><span class="st-ava">${esc(me.u[0].toUpperCase())}</span><span class="st-accn">${esc(me.u)}</span><span class="st-out">Trocar</span></button>` : ''}
+        <button class="icon-btn mus-btn" data-a="musicCycle" aria-label="Música do menu" title="Música do menu">🎵</button><button class="icon-btn" data-a="accAdmin" aria-label="Lista de acesso" title="Lista de acesso (admin)">🔐</button></div></header>
     <div class="start-main">
-      <div>
+      <div class="st-hero">
         <div class="title-xl">ULTRA<span class="b">MANAGER</span></div>
-        <p class="muted" style="max-width:52ch;font-size:17px;margin-top:18px">Modo carreira com calendário real, Ultra Liga de 4 divisões, ligas nacionais, Champions, Libertadores, Copa do Mundo e partidas que você pode jogar no gramado.</p>
-        <div class="row wrap" style="margin-top:14px"><span class="chip">Elencos 2016 · 2021 · 2026</span><span class="chip">38 rodadas</span><span class="chip">Seleções</span><span class="chip">Modo zoeira</span></div>
+        <p class="st-lede">Modo carreira com calendário real, Ultra Liga de 4 divisões, ligas nacionais, Champions, Libertadores, Copa do Mundo e partidas que você joga no gramado.</p>
+        <div class="row wrap st-chips"><span class="chip">Elencos 2016, 2021 e 2026</span><span class="chip">38 rodadas</span><span class="chip">Seleções</span><span class="chip">Modo zoeira</span></div>
       </div>
-      <div class="menu-list">
-        <button class="menu-btn primary" data-a="newCareer"><span class="ic">⚽</span><span>Nova carreira<small>Crie seu treinador e escolha a proposta</small></span></button>
-        ${has ? `<button class="menu-btn" data-a="openSaves"><span class="ic">▶</span><span>Continuar<small>${SAVES.length} ${SAVES.length === 1 ? 'save salvo' : 'saves salvos'} · último: ${esc(SAVES[0].team)}</small></span></button>` : ''}
-        <button class="menu-btn" data-a="openPlayerCareer"><span class="ic">🧑‍🎓</span><span>Carreira de jogador<small>Seja um jovem craque: treine, jogue só com o seu jogador e suba de clube</small></span></button>
-        <button class="menu-btn" data-a="openDraft"><span class="ic">🎲</span><span>Draft das Copas<small>Sorteie seleções históricas, escale 11 craques e tente ganhar a Copa</small></span></button>
-        <button class="menu-btn" data-a="openCopeiro"><span class="ic">🏆</span><span>Modo Copeiro<small>Crie um jogador, decida treinos (e loucuras) e escolha para onde se transferir</small></span></button>
-        <button class="menu-btn" data-a="openLegend"><span class="ic">🧬</span><span>Lenda Híbrida<small>Roube um atributo de 8 lendas e viva a carreira do seu craque</small></span></button>
-        <button class="menu-btn" data-a="openFriendly"><span class="ic">🎮</span><span>Amistoso<small>Partida 2D contra o computador com qualquer time do jogo</small></span></button>
-        <button class="menu-btn" data-a="openFriendlyNet"><span class="ic">🌐</span><span>Amistoso online<small>Sala com código: jogue contra um amigo, com intervalo e mentalidade</small></span></button>
-        <button class="menu-btn" data-a="openPenCup"><span class="ic">🥅</span><span>Copa de Pênaltis<small>Mata-mata de disputas: você bate e defende, alternando, contra o computador</small></span></button>
-        <button class="menu-btn" data-a="openCrests"><span class="ic">🛡</span><span>Escudos dos times<small>Troque por imagens suas, uma a uma ou em lote</small></span></button>
-        <label class="menu-btn" style="cursor:pointer"><span class="ic">⤓</span><span>Importar save<small>Arquivo .json exportado antes</small></span><input type="file" accept=".umsave,.json,.gz,application/json" data-a="importSave" class="hide"></label>
-        <button class="menu-btn" data-a="openUISettings"><span class="ic">⚙</span><span>Configurações<small>Interface (14 estilos), tamanho e animações</small></span></button>
-        <button class="menu-btn" data-a="howTo"><span class="ic">?</span><span>Como jogar<small>Controles da partida e dicas</small></span></button>
-      </div>
+      <nav class="st-menu" aria-label="Menu principal">
+        <div class="st-main">
+          ${has ? `<button class="menu-btn primary" data-a="openSaves"><span class="ic">▶</span><span>Continuar<small>${SAVES.length} ${SAVES.length === 1 ? 'carreira salva' : 'carreiras salvas'}, a última com o ${esc(SAVES[0].team)}</small></span></button>` : ''}
+          <button class="menu-btn ${has ? '' : 'primary'}" data-a="newCareer"><span class="ic">⚽</span><span>Nova carreira<small>Crie seu treinador e escolha a proposta</small></span></button>
+          <button class="menu-btn" data-a="openPlayerCareer"><span class="ic">🧑‍🎓</span><span>Carreira de jogador<small>Jogue só com o seu craque e suba de clube</small></span></button>
+        </div>
+        <h2 class="st-h">Modos rápidos</h2>
+        <div class="st-tiles">
+          ${tile('openCopeiro', '🏆', 'Copeiro', 'Treinos, loucuras e transferências')}
+          ${tile('openDraft', '🎲', 'Draft das Copas', '11 craques de Copas diferentes')}
+          ${tile('openLegend', '🧬', 'Lenda Híbrida', 'Um atributo de cada lenda')}
+          ${tile('openFriendly', '🎮', 'Amistoso', 'Qualquer time, no gramado')}
+          ${tile('openFriendlyNet', '🌐', 'Online', 'Sala com código, contra um amigo')}
+          ${tile('openPenCup', '🥅', 'Pênaltis', 'Mata-mata de cobranças')}
+        </div>
+        <div class="st-minis">
+          ${mini('openUISettings', '⚙', 'Configurações')}${mini('howTo', '?', 'Como jogar')}${mini('openCrests', '🛡', 'Escudos')}
+          <label class="menu-btn mini" style="cursor:pointer"><span class="ic">⤓</span><span>Importar save</span><input type="file" accept=".umsave,.json,.gz,application/json" data-a="importSave" class="hide"></label>
+        </div>
+      </nav>
     </div>
-    <div class="center dim" style="padding:14px;font-size:12px">Escudos gerados são ilustrações originais; troque o de qualquer time por uma imagem sua em Escudos dos times ou na ficha do clube. Dados de jogadores: FC 27/FC 26, FIFA 22 e FIFA 17; elencos brasileiros montados a partir de conhecimento público.</div>
+    <footer class="st-foot">Escudos gerados são ilustrações originais; troque o de qualquer time por uma imagem sua em Escudos ou na ficha do clube. Dados de jogadores: FC 27/FC 26, FIFA 22 e FIFA 17; elencos brasileiros montados a partir de conhecimento público.</footer>
   </div>`;
 }
 act('newCareer', () => {
