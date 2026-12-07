@@ -1051,6 +1051,7 @@ html[data-uifont="modern"] .muted.up, html[data-uifont="modern"] .set-h, html[da
 .pf-pt { position: relative; width: 76px; height: 84px; display: flex; align-items: flex-end; justify-content: center; }
 .pf-pt::after { content: ''; position: absolute; left: 14%; right: 14%; bottom: -3px; height: 9px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,0.45), transparent); z-index: -1; }
 .pf-pt .portrait { width: 100%; height: 100%; display: block; filter: drop-shadow(0 4px 5px rgba(0,0,0,0.45)); transition: transform .2s cubic-bezier(.2,.8,.2,1), filter .2s; }
+.pf-pt .portrait.m2d { object-fit: contain; object-position: center bottom; image-rendering: auto; }
 .pf-pt .portrait.photo { border-radius: 50% 50% 14px 14px; object-fit: cover; box-shadow: 0 0 0 2px rgba(255,255,255,0.8); }
 .pf-o { position: absolute; left: -4px; top: 4px; z-index: 2; display: flex; flex-direction: column; align-items: center; min-width: 30px; padding: 3px 4px 2px; border-radius: 8px; line-height: 1;
   background: linear-gradient(160deg, #f6dc85, #c39530); color: #2b1d05; box-shadow: 0 3px 8px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.5) inset; }
@@ -1739,6 +1740,22 @@ html[data-ui="arcade"] .hub-hero.themed { box-shadow: 8px 8px 0 #000; border: 2p
 .cp-tro span { font-size: 11.5px; line-height: 1.2; }
 .cp-tmini { display: inline-flex; gap: 2px; flex-wrap: wrap; } .cp-tmini svg { vertical-align: middle; }
 .cp-fc-tro { margin-top: 14px; } .cp-fc-tro .cp-tro { background: rgba(0,0,0,.22); }
+
+/* ---------- V98: "Caprichadas" interface motion (Configurações › Visual › Animações) ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-uimotion="plus"] .view-plus .panel { animation: umRise .55s cubic-bezier(.2,.85,.25,1) both; animation-delay: var(--d, 0ms); }
+  html[data-uimotion="plus"] .view-plus .pf { animation: umPopIn .45s cubic-bezier(.2,1.4,.4,1) both; }
+  html[data-uimotion="plus"] .btn, html[data-uimotion="plus"] .seg button, html[data-uimotion="plus"] .opt { transition: transform .18s cubic-bezier(.2,1.5,.4,1), filter .18s, background-color .18s; }
+  html[data-uimotion="plus"] .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+  html[data-uimotion="plus"] .btn:active, html[data-uimotion="plus"] .seg button:active, html[data-uimotion="plus"] .opt:active { transform: scale(.95); }
+  html[data-uimotion="plus"] .modal { animation: umModal .38s cubic-bezier(.2,1.25,.4,1) both; }
+  html[data-uimotion="plus"] .pf:hover .pf-pt .portrait { transform: translateY(-4px) scale(1.05); }
+  html[data-uimotion="plus"] .nav button { transition: transform .2s cubic-bezier(.2,1.5,.4,1); }
+  html[data-uimotion="plus"] .nav button:active { transform: scale(.92); }
+}
+@keyframes umRise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes umPopIn { from { opacity: 0; transform: translateY(8px) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes umModal { from { opacity: 0; transform: translateY(14px) scale(.94); } to { opacity: 1; transform: none; } }
 </style>
 <div id="app" class="app"><div class="boot"><div class="boot-logo">ULTRA<span>MANAGER</span></div><div class="boot-sub">Carregando…</div></div></div>
 <div id="modals"></div>

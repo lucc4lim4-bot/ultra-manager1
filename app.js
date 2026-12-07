@@ -7635,7 +7635,25 @@ function render() {
   app.innerHTML = html;
   const vk = UI.screen + '|' + (UI.tab || '');
   if (vk !== UI_LASTVIEW) { UI_LASTVIEW = vk; const f = app.firstElementChild; if (f) { const pg = f.querySelector && f.querySelector('main') || f; pg.classList.add('view-in'); setTimeout(() => pg.classList.remove('view-in'), 600); } }
+  if (vk !== UI_LASTVIEW_PLUS) { UI_LASTVIEW_PLUS = vk; uiPlusIn(app); }
   afterRender();
+}
+// V98 "Caprichadas": panels rise in a cascade and short numbers count up when a new screen opens
+let UI_LASTVIEW_PLUS = '';
+function uiPlusIn(app) {
+  if (UIPREF.motion !== 'plus' || !app || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  const pg = app.firstElementChild; if (!pg) return;
+  pg.classList.add('view-plus'); setTimeout(() => pg.classList.remove('view-plus'), 1500);
+  [...pg.querySelectorAll('.panel')].slice(0, 16).forEach((el, i) => el.style.setProperty('--d', i * 45 + 'ms'));
+  const nums = [...pg.querySelectorAll('.panel b, .panel strong, .stat b, .pf-o b')].filter((el) => !el.children.length && /^\d{1,3}(\.\d)?$/.test(el.textContent.trim())).slice(0, 60);
+  const t0 = performance.now();
+  const goal = nums.map((el) => [el, parseFloat(el.textContent), /\./.test(el.textContent)]);
+  const tick = (now) => {
+    const k = Math.min(1, (now - t0) / 650), e = 1 - (1 - k) ** 3;
+    for (const [el, v, dec] of goal) if (el.isConnected) el.textContent = dec ? (v * e).toFixed(1) : String(Math.round(v * e));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  if (goal.length) requestAnimationFrame(tick);
 }
 const AFTER = [];
 function afterRender() {
@@ -8075,7 +8093,7 @@ function trophyDesign(key) {
   if (k.startsWith('EST')) return ['cup', 'gold', (typeof UF_INFO !== 'undefined' && UF_INFO[k.slice(3)] ? UF_INFO[k.slice(3)][2] : '#c8102e')];
   if (k.startsWith('CUP')) return ['goblet', 'gold', '#b8860b'];
   const h = hashStr(k);
-  return [['cup', 'ears', 'goblet'][h % 3], h % 5 === 0 ? 'silver' : 'gold', ['#0b7d3b', '#1c3f94', '#c8102e', '#6a35d6'][(h >> 3) % 4]];
+  return [['cup', 'ears', 'goblet'][h % 3], h % 5 === 0 ? 'silver' : 'gold', ['#0b7d3b', '#1c3f94', '#c8102e', '#6a35d6'][(h >>> 3) % 4]];
 }
 function trophySVG(key, size = 70) {
   const [shape, metal, acc] = trophyDesign(key);
@@ -8282,7 +8300,7 @@ function viewUISettings() {
       ${setRow('Layout', 'Muda onde ficam o menu das seções, o clube e os botões', setSeg('u', 'layout', 's', [['classic', 'Clássico'], ['side', 'Menu lateral'], ['console', 'Console'], ['dock', 'Dock']], UIPREF.layout || 'classic'))}
       ${setRow('Central', 'Onde ficam as notícias e os resultados na Central', setSeg('u', 'hub', 's', [['right', 'À direita'], ['left', 'À esquerda'], ['stack', 'Embaixo']], UIPREF.hub || 'right'))}
       ${setRow('Menu no celular', 'No celular, a barra inferior fica ao alcance do polegar', setSeg('u', 'nav', 's', [['auto', 'Automático'], ['top', 'Sempre em cima'], ['bottom', 'Sempre embaixo']], UIPREF.nav || 'auto'))}
-      ${setRow('Animações', 'Reduzidas deixa tudo instantâneo', setSeg('u', 'motion', 's', [['full', 'Completas'], ['low', 'Reduzidas']], UIPREF.motion || 'full'))}
+      ${setRow('Animações', 'Caprichadas: painéis entram em cascata, números contam, botões e janelas com mola · Reduzidas deixa tudo instantâneo', setSeg('u', 'motion', 's', [['plus', 'Caprichadas'], ['full', 'Completas'], ['low', 'Reduzidas']], UIPREF.motion || 'full'))}
       ${setRow('Fundo animado da tela inicial', 'Rede de luzes com ondas em cadeia', setSwitch('u', 'fx', uiOn('fx')))}`;
   } else if (tab === 'match') {
     body = `<div class="set-h">Jogo no gramado</div>
@@ -8301,7 +8319,9 @@ function viewUISettings() {
       ${setRow('Minhas músicas', 'Envie seus próprios arquivos de áudio para tocar nos menus.', viewMyMusic())}
       ${setRow('Volume da música', '', setSeg('u', 'musicVol', 'n', [['0.25', 'Baixo'], ['0.5', 'Médio'], ['0.85', 'Alto']], UIPREF.musicVol != null ? UIPREF.musicVol : 0.5))}
       ${setRow('Torcida cantando', 'Nos jogos em casa, a organizada do clube canta com bateria', setSwitch('g', 'chants', G.chants !== false))}
-      ${setRow('Replays dos gols', 'Mostra o replay depois de cada gol', setSwitch('g', 'replay', G.replay !== false))}`;
+      ${setRow('Replays dos gols', 'Mostra o replay depois de cada gol', setSwitch('g', 'replay', G.replay !== false))}
+      ${setRow('Efeitos extras no 2D', 'Poeira das chuteiras, impacto do chute, bola amassando no quique, rastro de velocidade, respingos de chuva e câmera no gol', setSwitch('g', 'fxPlus', G.fxPlus !== false))}
+      ${setRow('Bonecos da escalação iguais aos da partida', 'Na escalação, cada jogador aparece com o mesmo modelo 2D do jogo', setSwitch('u', 'fig2d', uiOn('fig2d')))}`;
   } else if (tab === 'career') {
     body = `<div class="set-h">Escalação</div>
       ${setRow('Jogadores no campo', 'Bonecos: o jogador com a nota ao lado e o nome embaixo · Cartas: estilo FIFA', setSeg('u', 'luStyle', 's', [['fig', 'Bonecos'], ['card', 'Cartas'], ['list', 'Lista no banco']], luStyle()))}
@@ -8590,7 +8610,7 @@ act('uiSet', (el) => {
   if (st === G2PREF) saveG2Pref(); else { saveUIPref(); applyUIPref(); }
   if (k === 'music' || k === 'musicVol') { musStart(); if (k === 'music' && v !== 'off') toast(`Tocando: ${(MUSIC_STYLES.find((x) => x[0] === v) || [0, ''])[1]}`); }
   refreshModal();
-  if (UI.screen === 'career' && st === UIPREF && ['miniTable', 'upNext', 'lastRound', 'newsBox', 'nav', 'luStyle', 'layout', 'hub'].includes(k)) render();
+  if (UI.screen === 'career' && st === UIPREF && ['miniTable', 'upNext', 'lastRound', 'newsBox', 'nav', 'luStyle', 'layout', 'hub', 'fig2d'].includes(k)) render();
 });
 act('installApp', async () => {
   const ev = window.__umInstall;
@@ -10799,12 +10819,18 @@ const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu'
 if (/debug=1/.test(location.search)) window.__umcStep = (dt) => Game2D._step(dt); window.__umcShoot = (...x) => Game2D._shoot(...x); window.__umcUserPass = (...x) => Game2D._userPass(...x);
 if (/debug=1/.test(location.search)) { window.__umcMus = () => MUS; window.__umcAward = () => showAwardShow(); window.__umcCel = () => showCelebration(); }
 if (/debug=1/.test(location.search)) window.__umcSim = (days) => simToDate(S.date + days, { user: true });
-if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
+if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), snap: (id) => Game2D.snap(id), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
+// V98: the 'Bonecos' lineup draws each player with his own match model; photos and the old drawing stay as fallbacks
+function figImg(p, o = {}) {
+  if (PHOTOS[photoKey(p)] || UIPREF.fig2d === false) return portraitSvg(p, { tag: 'f' + (o.size || ''), crop: true });
+  let u = null; try { u = Game2D.snap(p.id); } catch (e) { u = null; }
+  return u ? `<img class="portrait m2d" src="${u}" alt="" draggable="false">` : portraitSvg(p, { tag: 'f' + (o.size || ''), crop: true });
+}
 const luStyle = () => (UIPREF.luStyle === 'card' || UIPREF.luStyle === 'list' ? UIPREF.luStyle : UIPREF.luList === true ? 'list' : 'fig');
 function fifaCard(p, o = {}) {
   const pos = o.pos || p.p, ovr = o.ovr != null ? o.ovr : p.o, t = S.teams[p.t];
   if (o.fig || (o.fig !== false && luStyle() !== 'card')) return `<div class="pf ${cardTier(ovr)} ${o.size || ''}">
-    <div class="pf-pt">${portraitSvg(p, { tag: 'f' + (o.size || ''), crop: true })}</div>
+    <div class="pf-pt">${figImg(p, o)}</div>
     <div class="pf-o"><b>${ovr}</b><span>${POS_PT[pos] || pos}</span></div>
     <div class="pf-nm">${esc(p.s || p.n)}</div>
     ${!o.stats && psOf(p).plus.length ? `<span class="pf-ps" title="${esc(PS_BY[psOf(p).plus[0]][1])}+">${psIcon(psOf(p).plus[0], 1, 20)}${psOf(p).plus.length > 1 ? `<b>${psOf(p).plus.length}</b>` : ''}</span>` : ''}
@@ -12335,7 +12361,7 @@ function matchWeather(m) {
   const hot = ['KSA', 'EGY', 'QAT', 'MEX', 'USA', 'COL', 'ECU', 'VEN'].includes(c) || (c === 'BRA' && t.m !== 6 && t.m !== 7);
   const winter = south ? (t.m >= 6 && t.m <= 8) : (t.m === 12 || t.m <= 2);
   let temp = hot ? 24 + (h % 9) : winter ? -1 + (h % 10) : 11 + (h % 13);
-  const r = (h >> 5) % 100;
+  const r = (h >>> 5) % 100;
   let kind = 'sun';
   if (r < (winter ? 32 : hot ? 12 : 22)) kind = 'rain';
   else if (r < 50) kind = 'cloud';
@@ -12913,7 +12939,7 @@ function playTitleScene(cv, team, tr) {
     const cnt = row === 1 ? 5 : 6;
     const tx = row === 0 ? W / 2 : W / 2 + (idx - (cnt - 1) / 2) * (row === 1 ? 92 : 80) + (row === 1 && Math.abs(idx - 2) < 0.1 ? 0 : 0);
     const ty = row === 0 ? H - 70 : row === 1 ? H - 112 : H - 150;
-    return { i, row, tx: row === 1 && idx === 2 ? tx + 0 : tx, ty, x: i % 2 ? -60 : W + 60, y: ty, skin: skins[h % 5], hair: hairs[(h >> 4) % 5], ph: (h % 100) / 16, delay: i * 0.1, name: pl ? pl.s || pl.n : '' };
+    return { i, row, tx: row === 1 && idx === 2 ? tx + 0 : tx, ty, x: i % 2 ? -60 : W + 60, y: ty, skin: skins[h % 5], hair: hairs[(h >>> 4) % 5], ph: (h % 100) / 16, delay: i * 0.1, name: pl ? pl.s || pl.n : '' };
   });
   // the captain steps out of the front row so the cup is not hidden
   const t0 = performance.now();
@@ -13577,7 +13603,7 @@ const G3D = (() => {
     return toGeo([{ pos, uv, idx, rows: nv + 1, cols: nu + 1 }]);
   }
   const HU = () => (window.UM_3D_LITE ? 40 : 64), HV = () => (window.UM_3D_LITE ? 34 : 56);
-  const headVariant = (h) => ({ w: [1, 0.96, 1.04, 0.98, 1.02][h % 5], l: [1, 1.03, 0.98, 1.01][(h >> 3) % 4], jaw: [1, 0.85, 1.12, 0.95][(h >> 5) % 4], nose: [1, 0.88, 1.15, 1.05, 0.95][(h >> 7) % 5], chin: [1, 0.75, 1.3][(h >> 9) % 3] });
+  const headVariant = (h) => ({ w: [1, 0.96, 1.04, 0.98, 1.02][h % 5], l: [1, 1.03, 0.98, 1.01][(h >>> 3) % 4], jaw: [1, 0.85, 1.12, 0.95][(h >>> 5) % 4], nose: [1, 0.88, 1.15, 1.05, 0.95][(h >>> 7) % 5], chin: [1, 0.75, 1.3][(h >>> 9) % 3] });
   const vKey = (V) => [V.w, V.l, V.jaw, V.nose, V.chin].join(',');
   function headGeo(V) { return G_('head' + vKey(V), () => gridGeo(HU(), HV(), -1, 1, (th, ph) => headPt(th, ph, V))); }
   // hairline height (ny) around the head, by |theta|
@@ -14442,6 +14468,7 @@ function g2Defaults() {
   if (!G2_CAMS.some(([k]) => k === G2PREF.cam)) G2PREF.cam = 'normal';
   if (typeof G2PREF.sound !== 'boolean') G2PREF.sound = true;
   if (typeof G2PREF.replay !== 'boolean') G2PREF.replay = true;
+  if (typeof G2PREF.fxPlus !== 'boolean') G2PREF.fxPlus = true;
   if (typeof G2PREF.autoRun !== 'boolean') G2PREF.autoRun = true;
   if (typeof G2PREF.v3d !== 'boolean') G2PREF.v3d = false;
   if (!G2_BTN.some(([k]) => k === G2PREF.btn)) G2PREF.btn = 1;
@@ -14867,9 +14894,10 @@ const Game2D = (() => {
       p, pid: p.id, speed: spd * (sp.team === 1 ? G.D.speed : 1),
       sho: a[1] || p.o, pas: a[2] || p.o, dri: a[3] || p.o, def: a[4] || p.o, phy: a[5] || p.o, ovr: p.o + fb,
       gkDiv: gkv(0), gkHan: gkv(1), gkKic: gkv(2), gkRef: gkv(3), gkPos: gkv(5), hgt: p.h || 180,
-      skin: SKINS[si], hair: HAIRS[(h >> 6) % HAIRS.length], hs: (h >> 11) % 5, num: p.num || sp.slot + 1,
+      skin: SKINS[si], hair: HAIRS[(h >>> 6) % HAIRS.length], hs: (h >>> 11) % 5, num: p.num || sp.slot + 1,
       label: p.s || p.n, sta: 1,
     });
+    modelLook(sp, p, h, si);
     // PlayStyles on the pitch: always-on edges (pace, strength, defending, keeping); the rest act on the action itself
     sp.ps = psMap(p);
     const B = (k, s, pl) => psB(sp.ps[k] || 0, s, pl);
@@ -14880,9 +14908,73 @@ const Game2D = (() => {
     sp.gkRef += B('footwork', 3, 9); sp.gkDiv += B('farreach', 3, 9); sp.gkHan += B('deflector', 2, 6) + B('crossclaimer', 2, 6); sp.gkKic += B('farthrow', 3, 9);
     sp.staF = 1 + B('relentless', 0.15, 0.45);
     const lk = S.pl && S.pl.look && p.id === S.pl.pid ? S.pl.look : p.look2 || null; // the player-career look chosen by the user (or an admin-made player's)
-    if (lk) Object.assign(sp, { skin: SKINS[lk.skin] || sp.skin, hair: HAIRS[lk.hair] || sp.hair, hs: lk.hs != null ? lk.hs : sp.hs, beard: !!lk.beard, boots: lk.boots || null, num: lk.num || sp.num });
+    if (lk) Object.assign(sp, { skin: SKINS[lk.skin] || sp.skin, hair: HAIRS[lk.hair] || sp.hair, hs: lk.hs != null ? lk.hs : sp.hs, beard: lk.beard ? 2 : 0, boots: lk.boots || null, num: lk.num || sp.num });
     sp.stars = sp.gk ? 1 : skillStars(sp.dri);
     if (natGK) Object.assign(sp, { pas: sp.gkKic, sho: 40, dri: 40, def: 45 });
+  }
+  // V98: much more variety in the 2D models, always the same for the same player (hash of name and id):
+  // 14 haircuts, 5 kinds of facial hair, headbands, sleeves, wristbands, tape, and a body size from height and strength
+  // V98: researched looks of the best-known players (skin, hair colour, cut, facial hair), as of late 2026.
+  // Format "Name[@NAT]:skin,hair,cut,beard" — hair is a HAIRS index or a hex colour. Everyone else keeps the hashed look.
+  const REAL_LOOKS_SRC = 'Kylian Mbappé:4,5,11,0|Erling Haaland:0,4,11,0|Jude Bellingham:3,5,4,1|Thibaut Courtois:0,2,0,1|Rodri:1,2,0,2|Pedri:1,1,13,1|Lamine Yamal:3,5,4,0|Harry Kane:0,3,0,1|Michael Olise:4,5,12,0|Vitinha:1,1,12,1|Ousmane Dembélé:5,5,11,1|Vini Jr.:5,5,1,1|Gabriel:2,5,0,2|Bruno Fernandes:1,1,0,1|Gianluigi Donnarumma:1,1,0,2|Khvicha Kvaratskhelia:1,1,10,1|Nuno Mendes:4,5,11,0|Willian Pacho:4,5,11,1|Lionel Messi:1,2,0,2|Raphinha:3,1,12,2|Virgil Van Dijk:3,5,11,2|Declan Rice:0,3,0,0|William Saliba:5,5,11,1|David Raya:1,1,0,2|Joshua Kimmich:0,3,0,0|Luis Díaz:3,5,12,1|Jan Oblak:0,2,0,1|Achraf Hakimi:2,5,1,1|João Neves:1,1,12,0|Federico Valverde:1,1,0,2|Alexis Mac Allister:1,#9a5530,12,1|Alisson:1,1,0,2|Bukayo Saka:5,5,11,0|Rúben Dias:1,1,0,2|Jamal Musiala:3,5,1,0|Dayot Upamecano:5,5,11,1|Jonathan Tah:4,5,11,1|Nico Schlotterbeck:0,3,0,1|Gregor Kobel:0,4,0,1|Nicolò Barella:1,1,0,1|Lautaro Martínez:2,5,0,2|Mike Maignan:4,5,11,2|Marquinhos:1,1,0,1|Mohamed Salah:3,5,7,2|Trent Alexander-Arnold:3,5,1,0|Marc Cucurella:1,2,10,1|Frenkie De Jong:0,2,0,1|Pau Cubarsí:1,1,0,0|Joan García:1,1,0,1|Dominik Szoboszlai:0,3,0,0|Florian Wirtz:0,2,0,0|Alexander Isak:4,5,12,1|Moisés Caicedo:4,5,11,1|Bruno Guimarães:2,1,0,2|Martin Ødegaard:0,2,0,0|Viktor Gyökeres:1,1,0,1|Enzo Fernández:1,1,0,1|Rayan Cherki:2,5,12,0|Federico Dimarco:1,1,0,2|Alessandro Bastoni:1,2,0,1|Bremer:4,5,11,2|Scott Mctominay:0,2,0,1|Julián Alvarez:1,1,0,0|Fabián Ruiz:1,1,0,2|Désiré Doué:4,5,12,0|Diogo Costa:1,1,0,1|Marco Carnesecchi:1,1,0,1|Tijjani Reijnders:1,1,0,1|Jules Koundé:4,5,11,0|Fermín:1,1,0,0|Eric García:1,1,0,1|Ryan Gravenberch:4,5,8,0|Bradley Barcola:4,5,12,0|Hugo Ekitiké:5,5,8,0|Cole Palmer:1,#a8502a,0,0|Emiliano Martínez@ARG:1,1,0,2|Sandro Tonali:1,1,10,1|Youri Tielemans:3,5,11,1|Joško Gvardiol:1,2,0,0|Antoine Semenyo:5,5,11,0|Marc Guéhi:5,5,11,0|Konrad Laimer:0,#a8502a,0,2|Felix Nmecha:4,5,12,0|Serhou Guirassy:5,5,11,2|Hakan Çalhanoğlu:1,1,0,2|Marcus Thuram:4,5,8,1|Adrien Rabiot:1,1,10,1|Luka Modrić:0,3,10,0|Kevin De Bruyne:0,#a8502a,0,1|Marcos Llorente:1,2,0,1|Grimaldo:1,1,0,0|Paulo Dybala:1,1,0,1|Mile Svilar:0,2,0,1|Rúben Neves:1,1,0,2|Victor Osimhen:5,4,11,0|Granit Xhaka:1,5,0,2|Unai Simón:1,1,0,2|Jordan Pickford:0,3,0,0|Deniz Undav:3,5,0,1|Bernardo Silva:1,1,0,1|Aurélien Tchouaméni:5,5,11,0|Rodrygo:3,5,1,0|Éder Militão:3,5,11,2|Ibrahima Konaté:5,5,11,2|Dani Olmo:1,1,0,1|Reece James:4,5,11,1|Morgan Rogers:4,5,12,0|Zubimendi:1,1,0,1|Eberechi Eze:4,5,11,1|Ezri Konsa:5,5,11,1|Jurriën Timber:4,5,8,0|Piero Hincapié:3,5,11,0|Bryan Mbeumo:4,5,11,0|Matheus Cunha:2,1,0,1|Elliot Anderson:1,2,0,0|Phil Foden:0,4,0,0|Jérémy Doku:5,5,11,0|Waldemar Anton:0,2,0,1|Manuel Locatelli:1,1,0,1|Ferran Torres:1,1,2,0|Cristiano Ronaldo:2,1,0,0|Boubacar Kamara:4,5,11,1|Gianluca Mancini:1,1,0,2|Aleix García:1,1,0,1|Sergej Milinković-Savić:0,2,0,1|Oliver Baumann:0,2,0,0|Nico Williams:5,5,12,0|Aymeric Laporte:1,1,0,2|Oyarzabal:1,1,0,1|Nico Paz:1,1,0,0|Wladimiro Falcone:1,1,0,2|Antoine Griezmann:1,4,0,1|Julian Quiñones:5,5,11,1|Robert Lewandowski:1,2,0,0|Riyad Mahrez:3,5,0,1|Denzel Dumfries:4,5,11,2|Antonio Rüdiger:5,5,11,2|Arda Güler:1,1,0,0|João Cancelo:1,1,0,1|Gavi:1,1,0,0|Giorgi Mamardashvili:0,2,0,0|João Pedro:3,5,1,0|Mikel Merino:1,1,0,2|Pedro Porro:1,1,0,1|Matheus Nunes:3,5,11,1|Nico O\'Reilly:3,5,12,0|Aleksandar Pavlović:0,2,0,0|Ismael Saibari:3,5,0,0|Serge Gnabry:3,5,0,2|Kim Min Jae:1,5,0,0|Manuel Akanji:4,5,11,0|Ivan Provedel:1,1,11,1|Christian Pulisic:0,2,0,0|Stanislav Lobotka:0,2,0,2|Amir Rrahmani:1,1,0,2|Morten Hjulmand:0,2,0,1|Álex Baena:1,1,0,1|Dávid Hancko:0,2,0,0|Pablo Barrios:1,1,0,0|Ademola Lookman:5,5,11,0|Alexander Sørloth:0,3,10,1|Warren Zaïre-Emery:5,5,11,0|Matvey Safonov:0,2,0,0|João Félix:1,1,0,0|Iñigo Martínez:1,1,0,2|Kingsley Coman:4,5,11,1|Rodrigo De Paul:1,1,0,2|Giorgian de Arrascaeta:1,1,0,2|John Mcginn:0,2,0,2|Donyell Malen:4,5,11,0|Evan Ndicka:5,5,11,0|Patrik Schick:0,2,0,0|Ollie Watkins:4,5,11,1|David Raum:0,2,0,0|Willi Orban:1,1,0,2|Lewis Hall:0,2,0,0|Konstantinos Fortounis:1,1,0,2|Rafael Leão:4,5,12,1|De Gea:1,1,0,2|Isco:1,1,0,2|Morgan Gibbs-White:3,5,0,0|N\'Golo Kanté:5,5,11,0|Mason Greenwood:3,5,12,0|Maximilian Mittelstädt:0,2,0,0|Angelo Stiller:0,2,0,0|Matthias Ginter:0,2,0,1|Exequiel Palacios:1,1,0,2|Jarrod Bowen:1,1,0,0|Thomas Partey:5,5,11,2|Ivan Toney:4,5,11,2|Ibañez:4,5,11,1|Brahim:2,5,0,0|Anthony Gordon:0,2,0,0|Karim Adeyemi:4,5,11,1|Balde:5,5,11,0|Cody Gakpo:3,5,11,1|Maxence Lacroix:5,5,11,1|Riccardo Calafiori:1,1,10,1|Christos Tzolis:1,1,0,0|James Maddison:0,2,0,1|Omar Marmoush:2,5,12,2|Marcos Senesi:1,1,0,2|Lisandro Martínez:1,1,11,2|Marcus Rashford:5,5,11,1|Benjamin Šeško:0,2,0,0|Matthijs De Ligt:0,4,0,0|Harry Maguire:0,2,0,1|Senne Lammens:0,2,0,0|Jack Grealish:0,2,0,0|Iliman Ndiaye:5,5,11,0|Abdukodir Khusanov:1,5,0,0|Alphonso Davies:5,5,11,0|Julian Ryerson:0,4,0,0|Joey Veerman:0,4,0,1|Piotr Zieliński:0,2,0,1|John Stones:0,2,0,0|André-Franck Zambo Anguissa:5,5,11,1|Giovanni Di Lorenzo:1,1,0,1|Giuliano:1,1,0,1|Cristian Romero:1,1,0,1|José María Giménez:1,1,0,2|Juan Musso:1,1,0,1|Sadio Mané:5,5,11,2|Mohamed Simakan:5,5,11,0|Julian Brandt:0,3,0,0|Marc-André Ter Stegen:0,4,0,1|Vangelis Pavlidis:1,1,0,1|Nicolás Otamendi:1,1,11,2|Leon Goretzka:0,2,0,2|Moussa Diaby:4,5,11,0|Edmond Tapsoba:5,5,11,0|Theo Hernández:1,1,0,1|Malcom:3,5,11,1|Karim Benzema:3,5,11,2|Kalidou Koulibaly:5,5,5,1|Yassine Bounou:3,5,11,1|Victor Froholdt:0,4,0,0|Jakub Kiwior:0,2,0,0|Jan Bednarek:0,2,0,0|Éderson:3,5,11,1|Moleiro:1,1,0,0|Péter Gulácsi:0,2,0,1|Christoph Baumgartner:0,2,0,0|Corentin Tolisso:4,5,11,1|Davinson Sánchez:5,5,11,1|Pedro Gonçalves:1,1,0,0|Moise Kean:5,5,11,0|Rodrigo Zalazar:1,1,0,1|Trincão:3,5,12,0|Luis Javier Suárez:3,5,0,1|Adam Wharton:0,2,0,0|Dean Henderson:0,3,0,0|Daniel Muñoz:3,5,0,2|Murillo:4,5,11,0|Romelu Lukaku:5,5,11,2|Marco Asensio:1,1,0,0|Ederson:2,5,11,1|Sancet:1,1,0,1|Vivian:1,1,0,0|James Garner:0,2,0,0|Gabriel Martinelli:1,1,0,0|David Neres:4,5,12,0|Agustín Rossi:1,1,0,1|Pedro:3,5,11,1|Antony:3,5,11,0|Anderson Talisca:4,5,11,2|Neymar Jr:2,4,9,1|Galeno:3,5,11,1|Estêvão:3,5,12,0|Savinho:3,5,12,0|Andrey Santos:4,5,11,0|Gustavo Gómez:1,1,0,2|Carlos Augusto:3,5,11,1|Casemiro:3,5,11,1|Bento:1,1,0,1|Léo Ortiz:3,5,11,1|Jorginho:1,1,0,1|Wesley:5,5,11,0|Memphis Depay:4,5,8,2|Joelinton:3,5,11,1|Gabriel Sara:1,1,0,1|Lucas Paquetá:3,5,12,1|Endrick:4,5,11,0|Gabriel Jesus:4,5,11,0|Vitor Roque:4,5,11,0|Lucas Beraldo:1,1,0,0|Léo Pereira:1,1,0,1|Nicolás de la Cruz:1,1,0,1|Jorge Carrascal:3,5,12,1|Igor Paixão:3,5,11,0|Natan:3,5,11,0|Gerson:3,5,0,2|Luiz Henrique:4,5,11,0|Matheus Pereira:1,1,0,1|Jhon Arias:4,5,11,1|Evanilson:3,5,11,0|Rayan:4,5,11,0|Richarlison:4,5,11,1|Weverton:3,5,11,2|Joaquín Piquerez:1,1,0,1|Andreas Pereira:1,1,0,1|Raphael Veiga:1,1,0,1|Douglas Luiz:4,5,11,0|Erick Pulgar:1,1,0,2|Saúl Ñíguez:1,1,0,2|Samuel Lino:3,5,12,0|Gonzalo Plata:5,5,11,0|Marcos Leonardo:3,5,11,0|João Gomes:3,5,12,0|Renan Lodi:1,1,0,1|Hugo Souza:3,5,11,1|Rodrigo Garro:1,1,0,2|Hulk:3,5,11,0|Thiago Silva:3,5,11,1|Lucas Moura:3,5,0,1|Jonathan Calleri:1,1,0,2|Robert Arboleda:5,5,11,1|Alex Sandro:3,5,11,1|Danilo:3,5,0,1|Gustavo Scarpa:1,1,0,0|Everson:3,5,11,1|Guilherme Arana:3,5,11,1|Yuri Alberto:3,5,11,0';
+  let REAL_LOOKS = null;
+  const lookKey = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  function realLook(p) {
+    if (!REAL_LOOKS) {
+      REAL_LOOKS = new Map();
+      for (const e of REAL_LOOKS_SRC.split('|')) { const i = e.lastIndexOf(':'); const v = e.slice(i + 1).split(','); REAL_LOOKS.set(lookKey(e.slice(0, i)), { skin: +v[0], hair: v[1][0] === '#' ? v[1] : +v[1], hs: +v[2], beard: +v[3] }); }
+    }
+    return REAL_LOOKS.get(lookKey(p.n) + '@' + lookKey(p.nat)) || REAL_LOOKS.get(lookKey(p.n)) || null;
+  }
+  function modelLook(sp, p, h, si) {
+    const r = (k, n) => ((h >>> k) ^ (h >>> (k + 7))) % n, dark = si >= 3;
+    const cuts = dark ? [0, 1, 2, 3, 4, 6, 7, 7, 8, 8, 11, 12, 12, 9, 1, 2] : [0, 0, 1, 2, 2, 3, 3, 4, 6, 9, 10, 10, 11, 12, 13, 13];
+    const age = p.age || 25;
+    sp.hs = age >= 30 && r(29, 9) === 0 ? 5 : cuts[r(3, cuts.length)]; // only some veterans are bald
+    if (sp.hair === HAIRS[6] && age < 32) sp.hair = HAIRS[r(11, 4)]; // grey hair only on veterans
+    if (sp.hs === 9 && sp.hair === HAIRS[4]) sp.hair = HAIRS[1];
+    sp.beard = age >= 21 && r(9, 10) < (age >= 28 ? 6 : 4) ? 1 + r(13, 5) % 5 : 0; // 1 stubble 2 full 3 goatee 4 moustache 5 chin strap
+    if (sp.beard === 0 && age >= 30 && r(15, 3) === 0) sp.beard = 2;
+    sp.band = !sp.gk && r(19, 11) === 0 ? ['#ffffff', '#111111', p.t && S.teams[p.t] ? (S.teams[p.t].c1 || '#d33') : '#d33'][r(21, 3)] : null;
+    sp.sleeves = !sp.gk && r(23, 7) === 0; // long sleeves
+    sp.wrist = r(25, 6) === 0 ? ['#ffffff', '#111111'][r(26, 2)] : null;
+    sp.tape = r(27, 9) === 0; // white tape on the socks
+    const hgt = p.h || 180, phy = (p.a && p.a[5]) || p.o || 70;
+    sp.bodyK = clamp(1 + (hgt - 180) / 180 * 0.9, 0.9, 1.1);  // a 1,65 m winger and a 1,98 m centre-back no longer look alike
+    sp.bulk = clamp(0.94 + (phy - 60) / 300, 0.92, 1.1);
+    const rl = realLook(p);
+    if (rl) { sp.skin = SKINS[rl.skin] || sp.skin; sp.hair = typeof rl.hair === 'string' ? rl.hair : HAIRS[rl.hair] || sp.hair; sp.hs = rl.hs; sp.beard = rl.beard; sp.band = null; sp.real = true; }
+    if (p.look2 || (S.pl && S.pl.look && p.id === S.pl.pid)) { sp.band = null; sp.sleeves = false; }
+  }
+  function hairCut(p, hx0, hy, s, sd) {
+    ctx.fillStyle = p.hair;
+    const back = sd.y < -0.35;
+    switch (p.hs) {
+      case 7: ctx.beginPath(); ctx.arc(hx0, hy - s * 0.2, s * 0.6, Math.PI * 0.92, Math.PI * 2.08); ctx.fill(); ctx.beginPath(); ctx.ellipse(hx0, hy - s * 0.38, s * 0.58, s * 0.34, 0, 0, Math.PI * 2); ctx.fill(); break; // afro
+      case 8: // dreads
+        ctx.beginPath(); ctx.arc(hx0, hy - s * 0.08, s * 0.47, Math.PI * 0.98, Math.PI * 2.02); ctx.fill();
+        ctx.lineCap = 'round'; ctx.strokeStyle = p.hair; ctx.lineWidth = s * 0.11;
+        for (let i = -3; i <= 3; i++) { if (!back && Math.abs(i) < 2) continue; const x = hx0 + i * s * 0.13; ctx.beginPath(); ctx.moveTo(x, hy - s * 0.2); ctx.quadraticCurveTo(x + i * s * 0.04, hy + s * 0.2, x + i * s * 0.06, hy + s * (0.45 + (i & 1) * 0.08)); ctx.stroke(); }
+        ctx.lineCap = 'butt'; break;
+      case 9: ctx.beginPath(); ctx.ellipse(hx0, hy - s * 0.42, s * 0.11, s * 0.22, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha *= 0.35; ctx.beginPath(); ctx.arc(hx0, hy - s * 0.05, s * 0.45, Math.PI * 1.05, Math.PI * 1.95); ctx.fill(); ctx.globalAlpha /= 0.35; break; // moicano
+      case 10: // long hair down to the shoulders
+        ctx.beginPath(); ctx.arc(hx0, hy - s * 0.07, s * 0.48, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(hx0 - s * 0.47, hy - s * 0.05); ctx.quadraticCurveTo(hx0 - s * 0.56, hy + s * 0.35, hx0 - s * 0.36, hy + s * 0.52); ctx.lineTo(hx0 - s * 0.3, hy + s * 0.1); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(hx0 + s * 0.47, hy - s * 0.05); ctx.quadraticCurveTo(hx0 + s * 0.56, hy + s * 0.35, hx0 + s * 0.36, hy + s * 0.52); ctx.lineTo(hx0 + s * 0.3, hy + s * 0.1); ctx.closePath(); ctx.fill();
+        if (back) { ctx.beginPath(); ctx.ellipse(hx0, hy + s * 0.2, s * 0.42, s * 0.34, 0, 0, Math.PI * 2); ctx.fill(); }
+        break;
+      case 11: ctx.globalAlpha *= 0.82; ctx.beginPath(); ctx.arc(hx0, hy - s * 0.02, s * 0.45, Math.PI * 1.0, Math.PI * 2.0); ctx.fill(); ctx.globalAlpha /= 0.82; break; // máquina zero
+      case 12: for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.arc(hx0 + i * s * 0.13, hy - s * 0.3 + Math.abs(i) * s * 0.07, s * 0.14, 0, Math.PI * 2); ctx.fill(); } for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(hx0 + i * s * 0.14, hy - s * 0.44 + Math.abs(i) * s * 0.03, s * 0.13, 0, Math.PI * 2); ctx.fill(); } break; // cacheado
+      case 13: ctx.beginPath(); ctx.arc(hx0, hy - s * 0.1, s * 0.46, Math.PI * 0.98, Math.PI * 2.02); ctx.fill(); ctx.beginPath(); ctx.moveTo(hx0 - s * 0.42, hy - s * 0.2); ctx.quadraticCurveTo(hx0 - s * 0.05, hy - s * 0.42, hx0 + s * 0.38, hy - s * 0.02); ctx.quadraticCurveTo(hx0 + s * 0.1, hy - s * 0.16, hx0 - s * 0.42, hy - s * 0.2); ctx.fill(); break; // franja
+    }
+  }
+  function facialHair(p, hx0, hy, s) {
+    ctx.fillStyle = p.hair;
+    if (p.beard === 1) { ctx.globalAlpha *= 0.32; ctx.beginPath(); ctx.arc(hx0, hy + s * 0.08, s * 0.4, 0.15, Math.PI - 0.15); ctx.quadraticCurveTo(hx0, hy + s * 0.3, hx0 + s * 0.38, hy + s * 0.15); ctx.fill(); ctx.globalAlpha /= 0.32; return; }
+    if (p.beard === 3) { ctx.beginPath(); ctx.ellipse(hx0, hy + s * 0.33, s * 0.11, s * 0.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(hx0 - s * 0.13, hy + s * 0.2, s * 0.26, s * 0.04); return; }
+    if (p.beard === 4) { ctx.beginPath(); ctx.ellipse(hx0 - s * 0.07, hy + s * 0.2, s * 0.09, s * 0.035, 0.2, 0, Math.PI * 2); ctx.ellipse(hx0 + s * 0.07, hy + s * 0.2, s * 0.09, s * 0.035, -0.2, 0, Math.PI * 2); ctx.fill(); return; }
+    if (p.beard === 5) { ctx.strokeStyle = p.hair; ctx.lineWidth = s * 0.06; ctx.beginPath(); ctx.arc(hx0, hy + s * 0.05, s * 0.4, 0.2, Math.PI - 0.2); ctx.stroke(); return; }
+    ctx.beginPath(); ctx.arc(hx0, hy + s * 0.08, s * 0.4, 0.15, Math.PI - 0.15); ctx.lineTo(hx0 + s * 0.2, hy + s * 0.1); ctx.quadraticCurveTo(hx0, hy + s * 0.26, hx0 - s * 0.2, hy + s * 0.1); ctx.closePath(); ctx.fill();
   }
   // skill-move stars (like FIFA): the better the dribbling, the more moves he can do
   function skillStars(dri) { return dri >= 84 ? 5 : dri >= 77 ? 4 : dri >= 70 ? 3 : dri >= 62 ? 2 : 1; }
@@ -15788,7 +15880,7 @@ const Game2D = (() => {
   function skinFor(p) {
     const h = hashStr(p.n + '|' + p.id);
     const si = DARK.has(p.nat) ? 3 + (h % 3) : MIXED.has(p.nat) ? h % 6 : h % 3;
-    return { skin: SKINS[si], hair: HAIRS[(h >> 6) % HAIRS.length], hs: (h >> 11) % 5 };
+    return { skin: SKINS[si], hair: HAIRS[(h >>> 6) % HAIRS.length], hs: (h >>> 11) % 5 };
   }
   // the substitutes (and the players already taken off) waiting on the bench, per team
   function benchSeats() {
@@ -17528,7 +17620,7 @@ const Game2D = (() => {
     if (b.z > 0 || b.vz > 0) {
       b.vz -= 9.8 * dt; b.z += b.vz * dt;
       const hs = Math.hypot(b.vx, b.vy), drag = Math.exp(-(0.07 + 0.0045 * hs) * dt); b.vx *= drag; b.vy *= drag; // air drag grows with speed
-      if (b.z <= 0) { b.z = 0; if (b.vz < -1.1) { b.vz = -b.vz * 0.52; b.vx *= 0.86; b.vy *= 0.86; } else b.vz = 0; }
+      if (b.z <= 0) { b.z = 0; if (b.vz < -1.1) { if (b.vz < -2.5 && fxOn()) { b.sqT = G.time; b.sqK = Math.min(1, -b.vz / 9); puff(b.x, b.y, 0.18 + b.sqK * 0.2, dustCol(), 0.4); } b.vz = -b.vz * 0.52; b.vx *= 0.86; b.vy *= 0.86; } else b.vz = 0; }
     } else {
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > 0) { const ns = Math.max(0, sp - (G.fr[0] + G.fr[1] * sp) * dt); b.vx *= ns / sp; b.vy *= ns / sp; }
@@ -18103,6 +18195,7 @@ const Game2D = (() => {
     if (SFX.master && SFX.ctx) SFX.master.gain.setTargetAtTime(on ? 0.55 : 0, SFX.ctx.currentTime, 0.05);
   }
   function sfx(kind, vol = 1) {
+    try { if (fxOn()) fxEvent(kind, vol); } catch (e) { /* effects never break the match */ }
     if (G && !G.auto && (kind === 'net' || kind === 'post' || kind === 'save')) rumble(kind === 'net' ? 0.9 : 0.55, kind === 'net' ? 450 : 160);
     if (!G || G.auto || !SFX.on || !SFX.ctx) return;
     const c = SFX.ctx, t = c.currentTime;
@@ -18255,12 +18348,69 @@ const Game2D = (() => {
     for (let i = 0; i < 140; i++) G.fx.push({ kind: 'conf', sx: Math.random(), sy: -Math.random() * 0.3, vx: (Math.random() - 0.5) * 0.1, vy: 0.15 + Math.random() * 0.25, a: Math.random() * 6, va: (Math.random() - 0.5) * 8, life: 3 + Math.random() * 1.5, color: cols[i % cols.length] });
   }
   function net(top, x) { G.net = { top, x, t: 1 }; }
+  // ---- V98 match effects (Configurações › Partida › Efeitos extras): dust from boots, kick impact rings with a tiny
+  // freeze-frame, ball squash and speed lines, rain splashes, save and post rings, and a camera punch on goals
+  const fxOn = () => !!(G && G.fx && G2PREF.fxPlus !== false && (!G.auto || G.fxDemo) && !D3);
+  function camPunch() {
+    if (G.punchT == null || G2PREF.fxPlus === false) return 1;
+    const k = G.time - G.punchT; if (k < 0 || k > 1.3) return 1;
+    return 1 + 0.09 * (k < 0.14 ? k / 0.14 : Math.max(0, 1 - (k - 0.14) / 1.1) ** 2);
+  }
+  function fxPush(f) { if (G.fx.length < 320) G.fx.push(f); }
+  function dustCol() { const k = G.weather && G.weather.kind; return k === 'rain' ? 'rgba(215,232,255,0.75)' : k === 'snow' ? 'rgba(255,255,255,0.9)' : 'rgba(232,236,206,0.62)'; }
+  function puff(x, y, r, color, life, vx = 0, vy = 0) { fxPush({ kind: 'puff', x, y, r, color, life, max: life, vx, vy }); }
+  function ring(x, y, r, color, life, grow = 1.6, w = 0.09) { fxPush({ kind: 'ring', x, y, r, color, life, max: life, grow, w }); }
+  function fxEvent(kind, vol) {
+    const b = G.ball; if (!b) return;
+    if (kind === 'kick') {
+      const p = b.last, x = p ? p.x : b.x, y = p ? p.y : b.y;
+      ring(b.x, b.y, 0.16, 'rgba(255,255,255,0.85)', 0.22 + vol * 0.12, 1.4 + vol * 2.2, 0.06 + vol * 0.06);
+      if (vol > 0.55) { for (let i = 0; i < 3; i++) puff(x + (Math.random() - 0.5) * 0.5, y + 0.1, 0.16 + Math.random() * 0.12, dustCol(), 0.35 + Math.random() * 0.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2); }
+      if (vol > 0.78 && G.state !== 'replay') { G.hitStop = 0.055; if (!G.auto) G.shake = Math.max(G.shake || 0, 0.16); }
+    } else if (kind === 'save') {
+      ring(b.x, b.y, 0.25, 'rgba(255,255,255,0.95)', 0.45, 3.2, 0.14); ring(b.x, b.y, 0.2, 'rgba(120,200,255,0.8)', 0.6, 4.5, 0.08);
+      for (let i = 0; i < 6; i++) { const an = Math.random() * Math.PI * 2; puff(b.x, b.y, 0.14, 'rgba(255,255,255,0.8)', 0.4, Math.cos(an) * 3, Math.sin(an) * 3); }
+      G.hitStop = Math.max(G.hitStop || 0, 0.07);
+    } else if (kind === 'post') {
+      ring(b.x, b.y, 0.2, 'rgba(255,240,170,0.95)', 0.5, 4, 0.12);
+      for (let i = 0; i < 8; i++) { const an = Math.random() * Math.PI * 2; fxPush({ kind: 'spark', x: b.x, y: b.y, vx: Math.cos(an) * 6, vy: Math.sin(an) * 6, life: 0.3 + Math.random() * 0.2, max: 0.5 }); }
+      G.hitStop = Math.max(G.hitStop || 0, 0.08);
+    } else if (kind === 'net') {
+      G.punchT = G.time;
+    }
+  }
+  // boots kick up dust when sprinting and when cutting hard; rain leaves splashes on the grass
+  function stepFeetFx(dt) {
+    if (!fxOn() || !G.players || G.state === 'replay') return;
+    const col = dustCol();
+    for (const p of G.players) {
+      if (p.out || p.sent) continue;
+      const vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy), top = p.speed || 6;
+      if (sp > top * 0.72) {
+        p._ft = (p._ft || 0) + dt * sp * 0.5;
+        if (p._ft > 1) { p._ft = 0; puff(p.x - vx * 0.04, p.y + 0.12, 0.13 + Math.random() * 0.07, col, 0.42, -vx * 0.08, -vy * 0.08); }
+      }
+      const pv = Math.hypot(p._pvx || 0, p._pvy || 0);
+      if (sp > 3.4 && pv > 3.4 && (p._tc || 0) <= 0) {
+        const dot = ((p._pvx || 0) * vx + (p._pvy || 0) * vy) / (sp * pv);
+        if (dot < 0.15) { p._tc = 0.45; for (let i = 0; i < 4; i++) puff(p.x + (Math.random() - 0.5) * 0.4, p.y + 0.12, 0.15 + Math.random() * 0.1, col, 0.5, -vx * 0.15 + (Math.random() - 0.5), -vy * 0.15 + (Math.random() - 0.5)); }
+      }
+      p._tc = (p._tc || 0) - dt; p._pvx = vx; p._pvy = vy;
+    }
+    if (G.weather && G.weather.kind === 'rain' && Math.random() < dt * 14) {
+      const b = G.ball, x = b.x + (Math.random() - 0.5) * 30, y = b.y + (Math.random() - 0.5) * 40;
+      ring(x, y, 0.05, 'rgba(220,235,255,0.55)', 0.35, 4, 0.035);
+    }
+  }
   function stepFx(dt) {
     if (G.net) { G.net.t -= (dt || 1 / 60) * 1.2; if (G.net.t <= 0) G.net = null; }
+    if (dt) stepFeetFx(dt);
     if (!G.fx.length || !dt) return;
     for (const f of G.fx) {
       f.life -= dt;
       if (f.kind === 'grass') { f.x += f.vx * dt; f.y += f.vy * dt; f.vz -= 9.8 * dt; f.z = Math.max(0, f.z + f.vz * dt); }
+      else if (f.kind === 'puff' || f.kind === 'spark') { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 0.92; f.vy *= 0.92; }
+      else if (f.kind === 'ring') { /* grows as it fades */ }
       else { f.sx += f.vx * dt; f.sy += f.vy * dt; f.a += f.va * dt; }
     }
     G.fx = G.fx.filter((f) => f.life > 0);
@@ -18739,8 +18889,9 @@ const Game2D = (() => {
   }
   function loop(now) {
     if (!G || G.paused) return;
-    const dt = Math.min(0.05, Math.max(0, (now - G.last) / 1000)) * (G.slow || 1); // G.slow: slow motion for the browser tests
+    let dt = Math.min(0.05, Math.max(0, (now - G.last) / 1000)) * (G.slow || 1); // G.slow: slow motion for the browser tests
     G.last = now;
+    if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.12; } // freeze-frame on big strikes, saves and the post
     if (!G.over) {
       const n = Math.max(1, Math.ceil(dt / (1 / 60)));
       for (let i = 0; i < n && G && !G.over; i++) step(dt / n);
@@ -18920,7 +19071,7 @@ const Game2D = (() => {
   function view() {
     const W = cv.width, H = cv.height;
     G.landscape = W > H * 1.05;
-    SC = (G.landscape ? Math.min(W / 50, H / 30) : Math.min(W / 24, H / 44)) * (G.camZoom || 1);
+    SC = (G.landscape ? Math.min(W / 50, H / 30) : Math.min(W / 24, H / 44)) * (G.camZoom || 1) * camPunch();
     const visX = (G.landscape ? H : W) / SC, visY = (G.landscape ? W : H) / SC;
     const my = G.pk || G.shootout ? 22 : 10; // penalties show more of the stand behind the goal
     const cx = visX >= PW + 6 ? PW / 2 : clamp(G.cam.x, visX / 2 - 9, PW - visX / 2 + 9);
@@ -19175,6 +19326,13 @@ const Game2D = (() => {
       ctx.beginPath(); ctx.arc(x0, gl, 0.16, 0, Math.PI * 2); ctx.arc(x0 + GOAL_W, gl, 0.16, 0, Math.PI * 2); ctx.fill();
     }
     for (const f of G.fx) if (f.kind === 'grass') { ctx.fillStyle = f.color; ctx.globalAlpha = Math.min(1, f.life * 2); ctx.fillRect(f.x - 0.06, f.y - 0.06 - f.z * 0.4, 0.14, 0.14); }
+    for (const f of G.fx) {
+      if (f.kind !== 'puff' && f.kind !== 'ring' && f.kind !== 'spark') continue;
+      const k = 1 - Math.max(0, f.life) / f.max; // 0 → 1 over its life
+      if (f.kind === 'puff') { ctx.globalAlpha = (1 - k) * (1 - k); ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + k * 1.4), 0, Math.PI * 2); ctx.fill(); }
+      else if (f.kind === 'ring') { ctx.globalAlpha = 1 - k; ctx.strokeStyle = f.color; ctx.lineWidth = f.w * (1 - k * 0.6); ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + k * f.grow), 0, Math.PI * 2); ctx.stroke(); }
+      else { ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 0.07; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - f.vx * 0.05, f.y - f.vy * 0.05); ctx.stroke(); }
+    }
     ctx.globalAlpha = 1;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -19247,7 +19405,7 @@ const Game2D = (() => {
       }
     }
     items.sort((u, v) => u.y - v.y);
-    if (!D3) for (const it of items) { if (it.coach) { if (it.coach.sp) { drawPlayer(it.coach.sp, PX(it.coach.x, it.coach.y), it.y, s); coachDress(it.coach, PX(it.coach.x, it.coach.y), it.y, s); } else drawCoach(PX(it.coach.x, it.coach.y), it.y, s, it.coach); } else if (it.seat) drawSeated(it.seat, PX(it.seat.x, it.seat.y), it.y, s); else { drawPlayer(it.p, PX(it.p.x, it.p.y), it.y, s); if (it.p.flagC) drawFlag(PX(it.p.x, it.p.y), it.y, s, it.p); } }
+    if (!D3) for (const it of items) { if (it.coach) { if (it.coach.sp) { drawPlayer(it.coach.sp, PX(it.coach.x, it.coach.y), it.y, s); coachDress(it.coach, PX(it.coach.x, it.coach.y), it.y, s); } else drawCoach(PX(it.coach.x, it.coach.y), it.y, s, it.coach); } else if (it.seat) drawSeated(it.seat, PX(it.seat.x, it.seat.y), it.y, s); else { drawPlayer(it.p, PX(it.p.x, it.p.y), it.y, s * (it.p.bodyK || 1)); if (it.p.flagC) drawFlag(PX(it.p.x, it.p.y), it.y, s, it.p); } }
     // the ball is always drawn last: with these tall cartoon players it would otherwise vanish behind the carrier
     if (!D3) drawBall(s);
     // shot power and sprint stamina of the controlled player
@@ -19439,6 +19597,16 @@ const Game2D = (() => {
     ctx.beginPath(); ctx.ellipse(X + b.z * s * 0.22, Y + s * 0.06 + b.z * s * 0.1, r * 1.05, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
     const by = Y - r - b.z * s * 0.6;
     const br = r * (1 + b.z * 0.035);
+    const fxb = G2PREF.fxPlus !== false && G.state !== 'replay', bsp = Math.hypot(b.vx || 0, b.vy || 0);
+    if (fxb && !b.owner && bsp > 15) { // speed lines behind a struck ball
+      const ex = PX(b.x - b.vx * 0.06, b.y - b.vy * 0.06) - X, ey = PY(b.x - b.vx * 0.06, b.y - b.vy * 0.06) - Y, el = Math.hypot(ex, ey) || 1;
+      const nx = -ey / el, ny = ex / el, a0 = Math.min(0.7, (bsp - 15) / 14);
+      ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,255,255,' + a0.toFixed(2) + ')';
+      for (let i = -1; i <= 1; i++) { const o = i * br * 0.55, L = 1.4 + (i === 0 ? 0.8 : 0); ctx.lineWidth = Math.max(1, s * (i === 0 ? 0.06 : 0.035)); ctx.beginPath(); ctx.moveTo(X + nx * o + ex / el * br, by + ny * o + ey / el * br); ctx.lineTo(X + nx * o + ex * L, by + ny * o + ey * L); ctx.stroke(); }
+      ctx.lineCap = 'butt';
+    }
+    const sq = fxb && b.sqT != null ? Math.max(0, 1 - (G.time - b.sqT) / 0.16) * (b.sqK || 0.5) : 0;
+    if (sq > 0) { ctx.save(); ctx.translate(X, by + br); ctx.scale(1 + sq * 0.3, 1 - sq * 0.26); ctx.translate(-X, -(by + br)); }
     const g = ctx.createRadialGradient(X - br * 0.35, by - br * 0.35, br * 0.1, X, by, br);
     g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, '#e3e8eb'); g.addColorStop(1, '#a9b3b9');
     ctx.fillStyle = g; ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = Math.max(1, s * 0.04);
@@ -19447,6 +19615,7 @@ const Game2D = (() => {
     for (let i = 0; i < 3; i++) { const t = b.spin + i * 2.1; ctx.beginPath(); ctx.arc(X + Math.cos(t) * br * 0.45, by + Math.sin(t) * br * 0.45, br * 0.24, 0, Math.PI * 2); ctx.fill(); }
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.beginPath(); ctx.ellipse(X - br * 0.35, by - br * 0.4, br * 0.22, br * 0.13, -0.6, 0, Math.PI * 2); ctx.fill();
+    if (sq > 0) ctx.restore();
   }
   function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   // ---- goal celebrations: poses and effects drawn with the canvas (no emoji) ----
@@ -19832,6 +20001,7 @@ const Game2D = (() => {
       ctx.beginPath(); ctx.moveTo(kx - s * 0.05, ky); ctx.lineTo(fx - s * 0.05, fy - s * 0.1); ctx.stroke();
       ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = s * 0.05;
       ctx.beginPath(); ctx.moveTo(kx + s * 0.07, ky); ctx.lineTo(fx + s * 0.07, fy - s * 0.1); ctx.stroke();
+      if (p.tape) { ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(kx + (fx - kx) * 0.12, ky + (fy - ky) * 0.12); ctx.lineTo(kx + (fx - kx) * 0.2, ky + (fy - ky) * 0.2); ctx.stroke(); }
       ctx.strokeStyle = kit.trim; ctx.lineWidth = s * 0.19;
       const bx = kx + (fx - kx) * 0.3, by = ky + (fy - s * 0.1 - ky) * 0.3;
       ctx.beginPath(); ctx.moveTo(bx - s * 0.005, by); ctx.lineTo(bx + (fx - kx) * 0.12, by + (fy - s * 0.1 - ky) * 0.12); ctx.stroke();
@@ -19861,6 +20031,8 @@ const Game2D = (() => {
     ctx.fillRect(X + s * 0.33 + lean * 0.4, hipY - s * 0.04, s * 0.05, s * 0.2);
     // torso (leans into the run) with shoulders and a collar
     const tx = X + lean * 0.7 + twist, ty = Y - s * 1.46 - jump - bob + crouch;
+    const bk = p.bulk || 1;
+    if (bk !== 1) { ctx.save(); ctx.translate(tx, 0); ctx.scale(bk, 1); ctx.translate(-tx, 0); }
     ctx.fillStyle = kit.shirt;
     rr(tx - s * 0.42, ty, s * 0.84, s * 0.78, s * 0.22); ctx.fill();
     if (kit.pat) { ctx.save(); rr(tx - s * 0.42, ty, s * 0.84, s * 0.78, s * 0.22); ctx.clip(); kitPattern(ctx, kit.pat, kit.trim, tx - s * 0.42, ty, s * 0.84, s * 0.78, kit.trim2, kit.shirt); ctx.restore(); }
@@ -19876,9 +20048,10 @@ const Game2D = (() => {
     ctx.strokeStyle = ol; ctx.lineWidth = lw;
     rr(tx - s * 0.42, ty, s * 0.84, s * 0.78, s * 0.22); ctx.stroke();
     if (!p.gk && sd.y >= -0.35 && s > 11 && G.spTag) drawShirtLogos(ctx, kit, p.side, tx, ty, s);
+    if (bk !== 1) ctx.restore();
     // arms swing against the legs; sleeves, forearms and hands
     const arm = (sx, phase) => {
-      const shx = tx + sx * s * 0.42, shy = ty + s * 0.14;
+      const shx = tx + sx * s * 0.42 * (p.bulk || 1), shy = ty + s * 0.14;
       const st = moving ? Math.sin(tt + phase) : 0;
       let hx = shx + sx * s * 0.1 + sd.x * s * 0.26 * st * run, hy2 = shy + s * 0.58 - Math.max(0, st) * s * 0.26 * run - Math.max(0, st) * run * run * s * 0.06;
       let ex = shx + sx * s * 0.16 + sd.x * s * 0.12 * st * run, ey = shy + s * 0.3 - Math.max(0, st) * s * 0.07 * run; // elbows pump when sprinting
@@ -19895,9 +20068,11 @@ const Game2D = (() => {
       ctx.lineCap = 'round';
       ctx.strokeStyle = ol; ctx.lineWidth = s * 0.13 + lw * 1.6; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy2); ctx.stroke();
       ctx.lineWidth = s * 0.2 + lw * 1.6; ctx.beginPath(); ctx.moveTo(shx, shy); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.strokeStyle = p.skin; ctx.lineWidth = s * 0.13;
+      ctx.strokeStyle = p.sleeves ? (kit.sleeve || kit.shirt) : p.skin; ctx.lineWidth = s * 0.13;
       ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy2); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = s * 0.04; ctx.beginPath(); ctx.moveTo(ex - s * 0.03, ey); ctx.lineTo(hx - s * 0.03, hy2); ctx.stroke();
+      if (p.sleeves) { ctx.strokeStyle = kit.trim; ctx.lineWidth = s * 0.14; ctx.beginPath(); ctx.moveTo(hx - (hx - ex) * 0.16, hy2 - (hy2 - ey) * 0.16); ctx.lineTo(hx - (hx - ex) * 0.05, hy2 - (hy2 - ey) * 0.05); ctx.stroke(); }
+      else if (p.wrist) { ctx.strokeStyle = p.wrist; ctx.lineWidth = s * 0.15; ctx.beginPath(); ctx.moveTo(hx - (hx - ex) * 0.22, hy2 - (hy2 - ey) * 0.22); ctx.lineTo(hx - (hx - ex) * 0.08, hy2 - (hy2 - ey) * 0.08); ctx.stroke(); }
       ctx.strokeStyle = kit.sleeve || kit.shirt; ctx.lineWidth = s * 0.2;
       ctx.beginPath(); ctx.moveTo(shx, shy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = s * 0.06; ctx.beginPath(); ctx.moveTo(shx + sx * s * 0.05, shy + s * 0.02); ctx.lineTo(ex + sx * s * 0.05, ey); ctx.stroke();
@@ -19939,14 +20114,17 @@ const Game2D = (() => {
       ctx.beginPath(); ctx.arc(hx0 - s * 0.43, hy + s * 0.05, s * 0.08, 0, Math.PI * 2); ctx.arc(hx0 + s * 0.43, hy + s * 0.05, s * 0.08, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = p.hair;
-    if (sd.y < -0.35) { ctx.beginPath(); ctx.arc(hx0, hy - s * 0.02, s * 0.44, 0, Math.PI * 2); ctx.fill(); }
+    if (sd.y < -0.35) { if (p.hs !== 5) { const ba = p.hs === 11 ? 0.82 : 1; ctx.globalAlpha *= ba; ctx.beginPath(); ctx.arc(hx0, hy - s * 0.02, s * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha /= ba; } }
     else if (p.hs === 0) { ctx.beginPath(); ctx.arc(hx0, hy - s * 0.06, s * 0.45, Math.PI * 1.02, Math.PI * 1.98); ctx.fill(); }
     else if (p.hs === 1) { ctx.beginPath(); ctx.ellipse(hx0, hy - s * 0.3, s * 0.41, s * 0.2, 0, 0, Math.PI * 2); ctx.fill(); }
     else if (p.hs === 2) { ctx.beginPath(); ctx.arc(hx0, hy - s * 0.12, s * 0.47, Math.PI * 0.95, Math.PI * 2.05); ctx.fill(); }
     else if (p.hs === 3) { ctx.beginPath(); ctx.arc(hx0, hy - s * 0.2, s * 0.35, Math.PI, 2 * Math.PI); ctx.fill(); }
     else if (p.hs === 4) { for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(hx0 + i * s * 0.17, hy - s * 0.36 + Math.abs(i) * s * 0.06, s * 0.15, 0, Math.PI * 2); ctx.fill(); } }
     else if (p.hs === 6) { ctx.beginPath(); ctx.arc(hx0, hy - s * 0.1, s * 0.46, Math.PI * 0.98, Math.PI * 2.02); ctx.fill(); ctx.beginPath(); ctx.ellipse(hx0 + s * 0.3, hy - s * 0.52, s * 0.14, s * 0.3, 0.5, 0, Math.PI * 2); ctx.fill(); } // coque
-    if (p.beard && sd.y >= -0.35) { ctx.fillStyle = p.hair; ctx.beginPath(); ctx.arc(hx0, hy + s * 0.08, s * 0.4, 0.15, Math.PI - 0.15); ctx.lineTo(hx0 + s * 0.2, hy + s * 0.1); ctx.quadraticCurveTo(hx0, hy + s * 0.26, hx0 - s * 0.2, hy + s * 0.1); ctx.closePath(); ctx.fill(); }
+    else if (p.hs >= 7) hairCut(p, hx0, hy, s, sd);
+    if (sd.y < -0.35 && (p.hs === 7 || p.hs === 8 || p.hs === 10)) hairCut(p, hx0, hy, s, sd); // dreads and long hair also hang behind
+    if (p.beard && sd.y >= -0.35) facialHair(p, hx0, hy, s);
+    if (p.band && sd.y >= -0.35) { ctx.fillStyle = p.band; ctx.fillRect(hx0 - s * 0.43, hy - s * 0.24, s * 0.86, s * 0.09); }
     ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.beginPath(); ctx.ellipse(hx0 - s * 0.14, hy - s * 0.3, s * 0.18, s * 0.08, -0.4, 0, Math.PI * 2); ctx.fill();
     if (sd.y >= -0.35) {
       const bl = !moving && !kicking && !sk ? clamp((PX(G.ball.x, G.ball.y) - X) / (s * 5), -1, 1) * 0.13 : sd.x * 0.12;
@@ -20034,7 +20212,7 @@ const Game2D = (() => {
   // spec: { kind: 'shot'|'header'|'save'|'celebrate'|'freekick'|'penalty', h, a (home/away team ids), att (team that acts), pid (player), seed }
   function lookOf(p) {
     const h = hashStr(p.n + '|' + p.id), si = DARK.has(p.nat) ? 3 + (h % 3) : MIXED.has(p.nat) ? h % 6 : h % 3;
-    return { skin: SKINS[si], hair: HAIRS[(h >> 6) % HAIRS.length], hs: (h >> 11) % 5, hgt: p.h || 180 };
+    return { skin: SKINS[si], hair: HAIRS[(h >>> 6) % HAIRS.length], hs: (h >>> 11) % 5, hgt: p.h || 180 };
   }
   function photo(spec) {
     if (!window.THREE || typeof G3D === 'undefined' || !G3D.shoot) return null;
@@ -20307,6 +20485,16 @@ const Game2D = (() => {
   function portrait(canvas, pid) {
     const pl = S.players[pid]; if (!canvas || !pl) return null;
     const tid = pl.t && S.teams[pl.t] && !S.teams[pl.t].isNat ? pl.t : S.user.team, team = S.teams[tid]; if (!team) return null;
+    const put = (o) => { G = o.G; cv = o.cv; ctx = o.ctx; TEX = o.TEX; D3 = o.D3; T = o.T; };
+    if (!portraitG(tid)) return null;
+    const PG = PORTRAIT.G;
+    let sp = PG.players.find((q) => q.pid === pid && q.team === 0);
+    if (!sp) { sp = PG.players.find((q) => q.team === 0 && (pl.p === 'GK') === !!q.gk) || PG.players[0]; applyPlayer(sp, pl); sp.pid = pid; if (!sp.boots) sp.boots = '#16181a'; }
+    return portraitRun(canvas, team, sp, put);
+  }
+  // a scratch match of this club, built once per team and day, used to draw its players outside a match
+  function portraitG(tid) {
+    const team = S.teams[tid]; if (!team) return false;
     const outer = { G, cv, ctx, TEX, D3, T };
     const put = (o) => { G = o.G; cv = o.cv; ctx = o.ctx; TEX = o.TEX; D3 = o.D3; T = o.T; };
     if (PORTRAIT.tid !== tid || !PORTRAIT.G || PORTRAIT.d !== S.date) {
@@ -20321,12 +20509,43 @@ const Game2D = (() => {
         PORTRAIT.tid = tid; PORTRAIT.G = G; PORTRAIT.TEX = TEX;
       } catch (e) { console.error('portrait', e); PORTRAIT.G = null; }
       if (S.user) S.user.team = u0; S.date = d0; put(outer);
-      if (!PORTRAIT.G) return null;
+      if (!PORTRAIT.G) return false;
     }
-    const PG = PORTRAIT.G;
-    let sp = PG.players.find((q) => q.pid === pid && q.team === 0);
-    if (!sp) { sp = PG.players.find((q) => q.team === 0 && (pl.p === 'GK') === !!q.gk) || PG.players[0]; applyPlayer(sp, pl); sp.pid = pid; if (!sp.boots) sp.boots = '#16181a'; }
-    const c2d = canvas.getContext('2d'), W = canvas.width, H = canvas.height, t0 = performance.now();
+    return true;
+  }
+  // V98: the lineup shows the very same 2D model the player has in the match (hair, beard, kit, size), as a still picture
+  const SNAPS = new Map();
+  function snap(pid) {
+    const pl = S.players[pid]; if (!pl) return null;
+    const tid = pl.t && S.teams[pl.t] && !S.teams[pl.t].isNat ? pl.t : S.user && S.user.team;
+    const team = S.teams[tid]; if (!team) return null;
+    const put = (o) => { G = o.G; cv = o.cv; ctx = o.ctx; TEX = o.TEX; D3 = o.D3; T = o.T; };
+    const key = tid + ':' + pid + ':' + (pl.look2 ? JSON.stringify(pl.look2) : '') + ':' + (pl.h || '') + ':' + (pl.age || '');
+    if (SNAPS.d !== S.date) { SNAPS.clear(); SNAPS.d = S.date; }
+    if (SNAPS.has(key)) return SNAPS.get(key);
+    if (!portraitG(tid)) return null;
+    const PG = PORTRAIT.G, base = PG.players.find((q) => q.team === 0 && (pl.p === 'GK') === !!q.gk) || PG.players[0];
+    const sp = Object.assign({}, base); applyPlayer(sp, pl); sp.pid = pid; if (!sp.boots) sp.boots = '#16181a';
+    if (/debug=1/.test(location.search)) window.__umcSnapSp = sp;
+    Object.assign(sp, { vx: 0, vy: 0, dx: 0.12, dy: 1, kickT: 0, slide: 0, fall: 0, diveT: 0, dv: null, jmp: 0, sk: null, sadT: 0, cel: null, flagC: null });
+    const c = document.createElement('canvas'); c.width = 152; c.height = 168;
+    const c2d = c.getContext('2d'), o = { G, cv, ctx, TEX, D3, T };
+    let url = null;
+    try {
+      put({ G: PG, cv: c, ctx: c2d, TEX: PORTRAIT.TEX, D3: false, T: PORTRAIT.T });
+      PG.state = 'play'; PG.celebr = null; const tm = PG.time; PG.time = 0;
+      const s = c.height / 2.35 * (sp.bodyK || 1) ** 0.5;
+      drawPlayer(sp, c.width / 2, c.height + s * 0.32, s);
+      PG.time = tm;
+      url = c.toDataURL('image/png');
+    } catch (e) { console.error('snap', e); }
+    put(o);
+    if (SNAPS.size > 400) SNAPS.clear();
+    SNAPS.set(key, url);
+    return url;
+  }
+  function portraitRun(canvas, team, sp, put) {
+    const PG = PORTRAIT.G, c2d = canvas.getContext('2d'), W = canvas.width, H = canvas.height, t0 = performance.now();
     const c1 = canvas.dataset.bg || team.c1 || '#335', s = H / 3.0;
     let alive = true, last = t0;
     const frame = (now) => {
@@ -20598,7 +20817,7 @@ const Game2D = (() => {
     return () => { alive = false; };
   }
 
-  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, presentation, portrait, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
+  return { padOwns, padRoot: () => (G && root && root.isConnected ? root : null), padPause: () => togglePause(), ceremony, presentation, portrait, snap, start, photo, photo2d, photoScene, startShootoutOnly, startTraining, SKINS, HAIRS, netRecv, netActive: () => !!(G && G.online), _create: create, _step: step, _startShootout: startShootout, _startPenalty: startPenalty, _cpuSub: (mn) => cpuSub(mn), _scr: (p) => { const r = cv.getBoundingClientRect(); return { x: r.left + PX(p.x, p.y) * (r.width / cv.width), y: r.top + PY(p.x, p.y) * (r.height / cv.height) }; }, _setPiece: (t, x, y, k) => setPiece(t, x, y, k), _foul: foul, _passTo: passTo, _throwTo: throwTo, _gkRush: startGkRush, _liveTactic: applyLiveTactic2D, _celeb: celebInput, _shoot: shoot, _skill: doSkill, _userPass: userPass, get _G() { return G; } };
 })();
 // test hook: the browser tests open the page with ?debug=1 to drive the match directly
 try { if (/[?&]debug=1\b/.test(location.search)) window.__g2d = Game2D; } catch (e) { /* no location outside the browser */ }
