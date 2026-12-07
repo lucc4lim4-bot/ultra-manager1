@@ -1,5 +1,187 @@
 (function(){
 'use strict';
+// V99: no emoji anywhere — every pictograph the game used becomes one of these line icons (drawn in currentColor),
+// replaced on the fly in whatever reaches the page (screens, toasts, banners, the match HUD)
+const UI_ICONS = {
+  ball: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.6 2.6-1.4 4.2H9.8L8.4 10.1z"/><path d="M12 7.5V3.2M15.6 10.1l4-1.4M14.2 14.3l2.5 3.6M9.8 14.3l-2.5 3.6M8.4 10.1l-4-1.4"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M9.5 17h5"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>',
+  pad: '<path d="M7 8h10a4 4 0 0 1 4 4.5l-.6 3.6a2.4 2.4 0 0 1-4.2 1.1L14.5 15h-5l-1.7 2.2a2.4 2.4 0 0 1-4.2-1.1L3 12.5A4 4 0 0 1 7 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="16" cy="11.5" r=".6" fill="currentColor"/><circle cx="17.6" cy="13.3" r=".6" fill="currentColor"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12.2L19 4.5M16 7.5l2.5 2.5M14 9.5l2 2"/>',
+  check: '<path d="M4.5 12.5l5 5L19.5 7"/>',
+  ufo: '<ellipse cx="12" cy="13" rx="9" ry="3.2"/><path d="M7.5 11.2a4.5 4.5 0 0 1 9 0M8 16.5l-1.5 3M16 16.5l1.5 3M12 16.5V20"/>',
+  music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.1" fill="currentColor"/>',
+  ff: '<path d="M4 6l7 6-7 6zM12 6l7 6-7 6z"/>',
+  next: '<path d="M5 6l8 6-8 6zM17 6v12"/>',
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 1.8-1 1.3-2-.6-1.2.2-2.5 1.6-2.5H17a3.5 3.5 0 0 0 3.5-3.5c0-5-3.8-9-8.5-9z"/><circle cx="7.5" cy="11" r="1.1" fill="currentColor"/><circle cx="10" cy="7.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="7.5" r="1.1" fill="currentColor"/>',
+  mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+  sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  mail: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M4 7l8 6 8-6"/>',
+  deal: '<path d="M3 12l3.5-4 4 1.5 2.5-1.5 4 1 4 3.5M3 12l5.5 5.5a1.6 1.6 0 0 0 2.3 0M10.5 17l1.6 1.6a1.6 1.6 0 0 0 2.3-2.3M13 14.5l2 2a1.6 1.6 0 0 0 2.3-2.3L14 10.5"/>',
+  news: '<rect x="4" y="4.5" width="13" height="15" rx="1.5"/><path d="M17 8.5h3v9a2 2 0 0 1-2 2M7 8.5h7M7 12h7M7 15.5h4"/>',
+  shield: '<path d="M12 3.5l7.5 3v5.5c0 4.3-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.2-7.5-8.5V6.5z"/>',
+  shirt: '<path d="M8.5 4L4 6.5l1.8 4L8 9.6V20h8V9.6l2.2.9 1.8-4L15.5 4a3.5 3.5 0 0 1-7 0z"/>',
+  camera: '<path d="M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  stadium: '<ellipse cx="12" cy="8" rx="9" ry="3"/><path d="M3 8v7c0 1.7 4 3 9 3s9-1.3 9-3V8M7.5 10.6V17M16.5 10.6V17M12 11v7"/>',
+  bolt: '<path d="M13.5 3L5.5 13.5H11L10 21l8-10.5h-5.5z"/>',
+  dna: '<path d="M8 3c0 6 8 6 8 12s-8 3-8 6M16 3c0 6-8 6-8 12s8 3 8 6M9 6.5h6M9.5 17.5h5M10 12h4"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/><circle cx="12" cy="12" r="6.6"/>',
+  cardR: '<rect x="7" y="3.5" width="10" height="17" rx="1.6" fill="#e03131" stroke="none"/>',
+  cardY: '<rect x="7" y="3.5" width="10" height="17" rx="1.6" fill="#f5c518" stroke="none"/>',
+  sqO: '<rect x="4.5" y="4.5" width="15" height="15" rx="3" fill="#ff8a1f" stroke="none"/>',
+  dotB: '<circle cx="12" cy="12" r="7.5" fill="#3d8bfd" stroke="none"/>',
+  dotG: '<circle cx="12" cy="12" r="7.5" fill="#2fb36b" stroke="none"/>',
+  cry: '<circle cx="12" cy="12" r="9"/><path d="M8 9.5h2M14 9.5h2M8.5 16.5c1-1.4 2.2-2 3.5-2s2.5.6 3.5 2M8.5 11.5v3M15.5 11.5v3"/>',
+  star: '<path d="M12 3.5l2.6 5.5 6 .8-4.4 4.1 1.1 6-5.3-2.9-5.3 2.9 1.1-6-4.4-4.1 6-.8z"/>',
+  spark: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/>',
+  boot: '<path d="M4 7h5l1 5 8 1.5a2.5 2.5 0 0 1 2 2.5v1H4z"/><path d="M4 17v2.5h16V17M7 20v-3M11 20v-3M15 20v-3"/>',
+  plane: '<path d="M21 4l-7.5 16-2.5-7-7-2.5z"/><path d="M11 13l3.5-3.5"/>',
+  clip: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3.5h6V5M8.5 10.5h7M8.5 14h7M8.5 17.5h4"/>',
+  monitor: '<rect x="3" y="4.5" width="18" height="12" rx="1.8"/><path d="M9 20.5h6M12 16.5v4"/>',
+  goal: '<path d="M3 19V6h18v13"/><path d="M3 10h18M3 14h18M8 6v13M12 6v13M16 6v13" opacity=".55"/>',
+  medal: '<path d="M8 3l2.5 6M16 3l-2.5 6"/><circle cx="12" cy="15" r="5.5"/><path d="M12 12.5l.9 1.8 2 .3-1.4 1.3.3 2-1.8-.9-1.8.9.3-2-1.4-1.3 2-.3z"/>',
+  cap: '<path d="M4 15.5c0-5 3.6-8.5 8-8.5s8 3.5 8 8.5"/><path d="M3 15.5h13.5c2 0 3.5.6 4.5 1.5H3z"/><path d="M12 7V5.5"/>',
+  fire: '<path d="M12 21c-4 0-6.5-2.7-6.5-6.3 0-3.3 2.3-5.4 3.6-7.7.5 1.6 1.4 2.7 2.7 3.2C11.4 7.3 12.6 4.7 15 3c-.3 3.3 3.5 5.8 3.5 10.7 0 4-2.7 7.3-6.5 7.3z"/>',
+  glove: '<path d="M7 11V5.5a1.5 1.5 0 0 1 3 0V10M10 9.5V4a1.5 1.5 0 0 1 3 0v5.5M13 9.5V5a1.5 1.5 0 0 1 3 0v6M16 11V8a1.5 1.5 0 0 1 3 0v6.5c0 4-2.7 6.5-6.5 6.5H11c-2.2 0-3.6-1-4.8-2.6L3.7 15a1.6 1.6 0 0 1 2.4-2.1L7 14"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+  pen: '<path d="M4 20l1.2-4.6L16 4.6a2 2 0 0 1 2.9 0l.5.5a2 2 0 0 1 0 2.9L8.6 18.8z"/><path d="M14 6.6l3.4 3.4"/>',
+  heart: '<path d="M12 20s-7.5-4.5-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.5 12 20 12 20z"/>',
+  horn: '<path d="M3.5 10v4h3l9 4.5v-13l-9 4.5z"/><path d="M6.5 14l1.5 5h2.5l-1-4.2M18.5 9.5a3.5 3.5 0 0 1 0 5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.8-6.5 7.5-6.5s6.7 2.5 7.5 6.5"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-6 6.5-6s5.9 2.4 6.5 6"/><path d="M15 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.3c2.2.8 3.6 2.9 4 5.7"/>',
+  money: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/>',
+  bank: '<path d="M3.5 9.5L12 4l8.5 5.5zM5 20.5h14M6.5 10v8M10 10v8M14 10v8M17.5 10v8"/>',
+  tv: '<rect x="3" y="6.5" width="18" height="12" rx="2"/><path d="M8.5 3l3.5 3.5L15.5 3"/>',
+  down: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  up: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>',
+  grad: '<path d="M2.5 9.5L12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5v4.5c1.5 1.4 3.4 2 5.5 2s4-.6 5.5-2v-4.5M21.5 9.5v5"/>',
+  office: '<rect x="5" y="3.5" width="14" height="17" rx="1"/><path d="M9 7.5h1.5M13.5 7.5H15M9 11h1.5M13.5 11H15M9 14.5h1.5M13.5 14.5H15M10.5 20.5v-3h3v3"/>',
+  chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4v5h-5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>',
+  eject: '<path d="M12 5l7 8H5zM5 18h14"/>',
+  clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4.5l3 2M9.5 2.5h5"/>',
+  brief: '<rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V5.5h6v2M3.5 12.5h17"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>',
+  bulb: '<path d="M9 17.5h6M10 21h4M8.5 14.5A6 6 0 1 1 15.5 14.5c-.8.7-1.5 1.7-1.5 3h-4c0-1.3-.7-2.3-1.5-3z"/>',
+  wall: '<rect x="3.5" y="5" width="17" height="14"/><path d="M3.5 9.7h17M3.5 14.3h17M9 5v4.7M15 5v4.7M6 9.7v4.6M12 9.7v4.6M18 9.7v4.6M9 14.3V19M15 14.3V19"/>',
+  flagBR: '<rect x="2.5" y="5.5" width="19" height="13" rx="1.5" fill="#1f9d55" stroke="none"/><path d="M12 7.3l7.3 4.7L12 16.7 4.7 12z" fill="#ffd21f" stroke="none"/><circle cx="12" cy="12" r="2.6" fill="#1d3f9c" stroke="none"/>',
+  bus: '<rect x="4.5" y="3.5" width="15" height="14" rx="2.5"/><path d="M4.5 11h15M7.5 17.5V20M16.5 17.5V20"/><circle cx="8" cy="14.3" r=".8" fill="currentColor"/><circle cx="16" cy="14.3" r=".8" fill="currentColor"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>',
+  cloud: '<path d="M7 18.5a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 9.8a4.4 4.4 0 0 1-.5 8.7z"/>',
+  rain: '<path d="M7 15a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 6.3a4.4 4.4 0 0 1-.5 8.7z"/><path d="M8 18l-1 2.5M12 18l-1 2.5M16 18l-1 2.5"/>',
+  snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+  flag: '<path d="M5 21V4M5 4.5h12l-2.5 4 2.5 4H5"/>',
+  checkered: '<path d="M5 21V4"/><path d="M5 4.5h14v8H5z"/><path d="M5 4.5h3.5v4H5zM12 4.5h3.5v4H12zM8.5 8.5H12v4H8.5zM15.5 8.5H19v4h-3.5z" fill="currentColor"/>',
+  kbd: '<rect x="2.5" y="6.5" width="19" height="11" rx="2"/><path d="M6 10h.2M9.5 10h.2M13 10h.2M16.5 10h1.5M6 13.5h.2M8.5 13.5h7M18 13.5h.2"/>',
+  dumbbell: '<path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/>',
+  scale: '<path d="M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0zM19 7l-2.5 6a3 3 0 0 0 5 0z"/>',
+  glasses: '<circle cx="7" cy="14" r="3.5"/><circle cx="17" cy="14" r="3.5"/><path d="M10.5 14h3M3.5 14l1-5M20.5 14l-1-5"/>',
+  warn: '<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.3v.2"/>',
+  rocket: '<path d="M12 3c3 2 4.5 5.5 4.5 9.5L14.5 16h-5l-2-3.5C7.5 8.5 9 5 12 3z"/><circle cx="12" cy="9.5" r="1.6"/><path d="M9.5 16l-2.5 4 3.5-1.5M14.5 16l2.5 4-3.5-1.5M7.5 12.5L4.5 15l3 .5M16.5 12.5l3 2.5-3 .5"/>',
+  crown: '<path d="M3.5 8l4 4 4.5-6.5 4.5 6.5 4-4-1.5 10.5H5z"/><path d="M5.5 21h13"/>',
+  party: '<path d="M4 20l4.5-12 7.5 7.5z"/><path d="M13 4.5c.5 1.5 0 3-1.5 3.5M18 6c-1.5 1-1.5 3 0 4M19.5 14c-1.5-.5-3 0-3.5 1.5M15 3h.2M20.5 9.5h.2"/>',
+  wave: '<path d="M2.5 15c2 0 2-2.5 4.5-2.5S9 15 11.5 15s2-2.5 4.5-2.5 2 2.5 4.5 2.5M2.5 19.5c2 0 2-2.5 4.5-2.5s2 2.5 4.5 2.5 2-2.5 4.5-2.5 2 2.5 4.5 2.5M8 10c0-3.5 3-6 7-6"/>',
+  spiral: '<path d="M12 12a1.5 1.5 0 1 1 1.5-1.5 3 3 0 1 1-3 3 4.5 4.5 0 1 1 4.5-4.5 6 6 0 1 1-6 6"/>',
+  person: '<circle cx="12" cy="5" r="2.3"/><path d="M12 7.5v7M12 14.5l-3.5 6M12 14.5l3.5 6M6 10.5l6-1.5 6 1.5"/>',
+  robot: '<rect x="5" y="8" width="14" height="11" rx="2.5"/><path d="M12 4.5V8M9.5 12.5v1M14.5 12.5v1M9.5 16.5h5M3 12.5v3M21 12.5v3"/><circle cx="12" cy="4" r="1"/>',
+  bow: '<path d="M6 3c7 2.5 11 6.5 13.5 15"/><path d="M6 3l13.5 15M3 21l12-12M15 9l3-.5.5-3"/>',
+  baby: '<circle cx="12" cy="10" r="6.5"/><path d="M9.5 13.5c1.5 1.2 3.5 1.2 5 0M9.5 9.5h.2M14.5 9.5h.2M12 3.5c1.5 0 2 1 1.5 2"/>',
+  salute: '<circle cx="12" cy="9" r="5.5"/><path d="M7 7.5l5-4 5 2.5M9.5 10h.2M14.5 10h.2M6 20.5c.8-3 3.2-5 6-5s5.2 2 6 5"/>',
+  pray: '<path d="M12 4v8l-4 3.5V20M12 4v8l4 3.5V20M10 7.5l2-3.5 2 3.5"/>',
+  shh: '<circle cx="12" cy="12" r="9"/><path d="M9 10h.2M15 10h.2M10.5 15.5h3M12 13v6"/>',
+  letterA: '<circle cx="12" cy="12" r="9"/><path d="M8.8 16.5L12 7.5l3.2 9M9.9 13.5h4.2"/>',
+  letterP: '<circle cx="12" cy="12" r="9"/><path d="M10 16.5v-9h3a2.5 2.5 0 0 1 0 5h-3"/>',
+  coach: '<circle cx="10" cy="7" r="3.2"/><path d="M4 20c.6-3.8 3-6 6-6s5.4 2.2 6 6M15.5 4.5h5v4h-5M18 8.5v3"/>',
+  brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 4.5 3 3 0 0 0 3 2.5h1.5V4.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 4.5 3 3 0 0 1-3 2.5h-1.5V4.5z"/>',
+  bottle: '<path d="M10 3h4v3.5c2 1.3 3 3 3 5.5v8.5H7V12c0-2.5 1-4.2 3-5.5z"/><path d="M7 13.5h10"/>',
+};
+const EMOJI_ICON = {
+  '⚽': 'ball', '🏆': 'trophy', '🎯': 'target', '🎮': 'pad', '🔐': 'lock', '🔒': 'lock', '🔑': 'key', '✅': 'check', '👽': 'ufo', '🎵': 'music',
+  '🎲': 'dice', '⏩': 'ff', '⏭': 'next', '💾': 'save', '🎨': 'palette', '🔇': 'mute', '🔊': 'sound', '✉': 'mail', '🤝': 'deal', '📰': 'news',
+  '🛡': 'shield', '👕': 'shirt', '📷': 'camera', '🖼': 'image', '🏟': 'stadium', '⚡': 'bolt', '🧬': 'dna', '🌐': 'globe', '⚙': 'gear',
+  '🟥': 'cardR', '🟨': 'cardY', '🟧': 'sqO', '🔵': 'dotB', '🟢': 'dotG', '😭': 'cry', '⭐': 'star', '🦒': 'bottle', '👟': 'boot', '✈': 'plane',
+  '📋': 'clip', '🖥': 'monitor', '🥅': 'goal', '🏅': 'medal', '🥇': 'medal', '🧢': 'cap', '🔥': 'fire', '🧤': 'glove', '💬': 'chat', '✍': 'pen',
+  '❤': 'heart', '🥁': 'horn', '❌': 'x', '⛔': 'ban', '🧔': 'user', '💰': 'money', '📚': 'book', '🤯': 'bolt', '🏦': 'bank', '📺': 'tv',
+  '📤': 'up', '👥': 'users', '🎓': 'grad', '🧑‍🎓': 'grad', '🏢': 'office', '🏛': 'bank', '🧑': 'user', '📊': 'chart', '⏸': 'pause', '🔄': 'refresh',
+  '🔍': 'search', '🔎': 'search', '🔭': 'search', '⏏': 'eject', '⌛': 'clock', '⏱': 'clock', '🗣': 'horn', '📣': 'horn', '💼': 'brief',
+  'ℹ': 'info', '🧠': 'brain', '🧱': 'wall', '🇧🇷': 'flagBR', '🚌': 'bus', '🧑‍🏫': 'coach', '🕴': 'user', '🌙': 'moon', '☀': 'sun', '☁': 'cloud',
+  '🌧': 'rain', '❄': 'snow', '🏁': 'checkered', '🚩': 'flag', '⌨': 'kbd', '🏋': 'dumbbell', '⚖': 'scale', '👓': 'glasses', '⚠': 'warn',
+  '🚀': 'rocket', '👑': 'crown', '🎉': 'party', '🌊': 'wave', '🌀': 'spiral', '🌪': 'spiral', '🤖': 'robot', '🏹': 'bow', '👶': 'baby',
+  '🫡': 'salute', '🙏': 'pray', '🤫': 'shh', '🧎': 'person', '🤸': 'person', '💃': 'person', '🙇': 'person', '🏄': 'wave', '🧘': 'person',
+  '🕺': 'person', '🅰': 'letterA', '🅿': 'letterP', '⬇': 'down',
+};
+const EMO_KEEP = new Set(['↗', '↘', '↔', '↩', '⬅', '▶', '✖', '✔']);
+const EMO_RX = /[\u{1F1E6}-\u{1F1FF}]{2}|\p{Extended_Pictographic}️?(?:‍\p{Extended_Pictographic}️?)*/gu;
+const EMO_PRE = /[←-⯿ℹ\uD83C-\uD83E]/;
+function uiIcon(name, cls = '') {
+  const b = UI_ICONS[name]; if (!b) return '';
+  return `<svg class="uic ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${b}</svg>`;
+}
+const emoName = (m) => EMOJI_ICON[m] || EMOJI_ICON[m.replace(/️/g, '')] || null;
+function emoStrip(s) { return EMO_PRE.test(s) ? s.replace(EMO_RX, (m) => (EMO_KEEP.has(m.replace(/️/g, '')) ? m : '')).replace(/️/g, '').replace(/^\s+(?=\S)/, (w) => (s.match(/^\s*/)[0].length ? w : '')) : s; }
+const EMO_TEXT_ONLY = new Set(['OPTION', 'TITLE', 'TEXTAREA', 'SCRIPT', 'STYLE', 'text', 'tspan', 'textPath']);
+function emoFixText(node) {
+  const s = node.nodeValue; if (!s || !EMO_PRE.test(s)) return;
+  EMO_RX.lastIndex = 0; if (!EMO_RX.test(s)) return; EMO_RX.lastIndex = 0;
+  const par = node.parentNode; if (!par) return;
+  if (EMO_TEXT_ONLY.has(par.nodeName) || par.closest && par.closest('svg,[contenteditable]')) { node.nodeValue = emoStrip(s).replace(/^\s+/, (w, i) => w); return; }
+  const frag = document.createDocumentFragment();
+  let last = 0, changed = false;
+  for (const m of s.matchAll(EMO_RX)) {
+    const raw = m[0], core = raw.replace(/️/g, '');
+    if (EMO_KEEP.has(core)) continue;
+    changed = true;
+    if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
+    const nm = emoName(raw);
+    if (nm) { const sp = document.createElement('span'); sp.className = 'ei ei-' + nm; sp.innerHTML = uiIcon(nm); frag.appendChild(sp); }
+    last = m.index + raw.length;
+  }
+  if (!changed) return;
+  if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last).replace(/️/g, '')));
+  par.replaceChild(frag, node);
+}
+const EMO_ATTRS = ['title', 'aria-label', 'placeholder', 'alt'];
+function emoFixEl(el) {
+  for (const a of EMO_ATTRS) { const v = el.getAttribute && el.getAttribute(a); if (v && EMO_PRE.test(v)) { const nv = emoStrip(v).trim(); if (nv !== v) el.setAttribute(a, nv); } }
+}
+function emoSweep(root) {
+  if (!root) return;
+  if (root.nodeType === 3) { emoFixText(root); return; }
+  if (root.nodeType !== 1 && root.nodeType !== 11) return;
+  if (root.nodeType === 1) emoFixEl(root);
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const texts = [];
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) { if (n.nodeType === 3) { if (EMO_PRE.test(n.nodeValue)) texts.push(n); } else if (n.hasAttribute && (n.hasAttribute('title') || n.hasAttribute('aria-label') || n.hasAttribute('placeholder'))) emoFixEl(n); }
+  for (const t of texts) emoFixText(t);
+}
+(function emoWatch() {
+  if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
+  const go = () => {
+    emoSweep(document.body);
+    const mo = new MutationObserver((list) => {
+      for (const r of list) {
+        if (r.type === 'childList') r.addedNodes.forEach((n) => emoSweep(n));
+        else if (r.type === 'characterData') emoFixText(r.target);
+        else if (r.type === 'attributes') emoFixEl(r.target);
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: EMO_ATTRS });
+    try { document.title = emoStrip(document.title); } catch (e) {}
+  };
+  if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+})();
+
 /* ===================== util ===================== */
 
 const DAY_MS = 86400000;
@@ -7665,8 +7847,25 @@ function afterRender() {
 function later(fn) { AFTER.push(fn); }
 
 // event delegation
+// V99 click fix: a press that starts on a button and ends a few pixels outside it (the button shrinks or sinks while
+// pressed, or the finger slides a little) used to lose the click, or hand it to the row/card around the button.
+// The element pressed is remembered and wins when the release is close to where the press began.
+let PRESS = null;
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target && e.target.closest ? e.target.closest('[data-a]') : null;
+  PRESS = t ? { el: t, x: e.clientX, y: e.clientY, t: performance.now() } : null;
+}, true);
+function pressTarget(e, el) {
+  if (e.type !== 'click' || !PRESS || !e.detail) return el;
+  const P = PRESS; PRESS = null;
+  if (!P.el.isConnected || P.el.disabled || performance.now() - P.t > 1200 || Math.hypot(e.clientX - P.x, e.clientY - P.y) > 18) return el;
+  if (!el) return P.el; // released just outside: still the button pressed
+  if (el !== P.el && el.contains(P.el)) return P.el; // the click fell on the row/card around the pressed button
+  return el;
+}
 function handle(e) {
-  const el = e.target.closest('[data-a]');
+  let el = e.target.closest ? e.target.closest('[data-a]') : null;
+  el = pressTarget(e, el);
   if (!el) return;
   // inputs and selects act on change/input only (a checkbox fires click and change: handle it once)
   if (e.type === 'click' && (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'button' && el.type !== 'submit'))) return;
@@ -8256,6 +8455,10 @@ function applyUIPref() {
   h.dataset.uilayout = UIPREF.layout || 'classic';
   h.dataset.uinav = UIPREF.layout === 'dock' ? 'bottom' : (UIPREF.nav || 'auto');
   h.dataset.uifont = UIPREF.font || 'modern';
+  h.dataset.uiskin = ['vidro', 'solido', 'contorno'].includes(UIPREF.skin) ? UIPREF.skin : 'padrao';
+  h.dataset.uicorner = ['round', 'sharp'].includes(UIPREF.corner) ? UIPREF.corner : 'm';
+  h.dataset.uizebra = UIPREF.zebra === true ? '1' : '0';
+  h.dataset.uitouch = UIPREF.touch === true ? '1' : '0';
   const mc = document.querySelector('meta[name="theme-color"]') || (() => { const m = document.createElement('meta'); m.name = 'theme-color'; document.head.appendChild(m); return m; })();
   mc.content = (UI_THEMES.find(([k]) => k === th) || UI_THEMES[0])[3][0];
   // "Meu clube": the club's colours become the interface
@@ -8301,7 +8504,12 @@ function viewUISettings() {
       ${setRow('Central', 'Onde ficam as notícias e os resultados na Central', setSeg('u', 'hub', 's', [['right', 'À direita'], ['left', 'À esquerda'], ['stack', 'Embaixo']], UIPREF.hub || 'right'))}
       ${setRow('Menu no celular', 'No celular, a barra inferior fica ao alcance do polegar', setSeg('u', 'nav', 's', [['auto', 'Automático'], ['top', 'Sempre em cima'], ['bottom', 'Sempre embaixo']], UIPREF.nav || 'auto'))}
       ${setRow('Animações', 'Caprichadas: painéis entram em cascata, números contam, botões e janelas com mola · Reduzidas deixa tudo instantâneo', setSeg('u', 'motion', 's', [['plus', 'Caprichadas'], ['full', 'Completas'], ['low', 'Reduzidas']], UIPREF.motion || 'full'))}
-      ${setRow('Fundo animado da tela inicial', 'Rede de luzes com ondas em cadeia', setSwitch('u', 'fx', uiOn('fx')))}`;
+      ${setRow('Fundo animado da tela inicial', 'Rede de luzes com ondas em cadeia', setSwitch('u', 'fx', uiOn('fx')))}
+      <div class="set-h">Acabamento (opcional)</div>
+      ${setRow('Painéis', 'Vidro: translúcido com desfoque · Sólido: blocos com faixa de cor · Contorno: só as linhas', setSeg('u', 'skin', 's', [['padrao', 'Padrão'], ['vidro', 'Vidro'], ['solido', 'Sólido'], ['contorno', 'Contorno']], UIPREF.skin || 'padrao'))}
+      ${setRow('Cantos', 'O arredondamento de painéis, cartões e botões', setSeg('u', 'corner', 's', [['m', 'Normal'], ['round', 'Arredondados'], ['sharp', 'Retos']], UIPREF.corner || 'm'))}
+      ${setRow('Tabelas listradas', 'Linhas alternadas e destaque ao passar o dedo ou o mouse', setSwitch('u', 'zebra', UIPREF.zebra === true))}
+      ${setRow('Botões maiores', 'Alvos de toque maiores, bom para celular e iPad', setSwitch('u', 'touch', UIPREF.touch === true))}`;
   } else if (tab === 'match') {
     body = `<div class="set-h">Jogo no gramado</div>
       ${setRow('Visual da partida', '3D usa mais o aparelho; 2D é mais leve', setSeg('g', 'v3d', 'b', [['0', '2D'], ['1', '3D']], G.v3d ? 1 : 0))}
@@ -19788,7 +19996,15 @@ const Game2D = (() => {
       p._sd = 1; drawPlayer(p, X, Y, s); p._sd = 0;
       const t = G.time;
       for (let i = 0; i < 6; i++) { const a = ((t * 1.6 + i / 6) % 1), sd = i % 2 ? 1 : -1; ctx.globalAlpha = 1 - a; ctx.fillStyle = '#6fc3ff'; ctx.beginPath(); ctx.ellipse(X + sd * s * (0.18 + a * 0.35), Y - s * (1.0 - a * 0.7), s * 0.06, s * 0.09, 0, 0, Math.PI * 2); ctx.fill(); }
-      ctx.globalAlpha = 1; ctx.font = `${Math.round(s * 0.7)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('😭', X, Y - s * 1.55 + Math.sin(t * 5) * s * 0.05);
+      ctx.globalAlpha = 1; { // a drawn crying face in a bubble (no emoji)
+        const bx = X, by = Y - s * 1.6 + Math.sin(t * 5) * s * 0.05, br = s * 0.3;
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, s * 0.035);
+        ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#33414a'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1, s * 0.04);
+        ctx.beginPath(); ctx.moveTo(bx - br * 0.5, by - br * 0.2); ctx.lineTo(bx - br * 0.18, by - br * 0.28); ctx.moveTo(bx + br * 0.5, by - br * 0.2); ctx.lineTo(bx + br * 0.18, by - br * 0.28);
+        ctx.moveTo(bx - br * 0.35, by + br * 0.45); ctx.quadraticCurveTo(bx, by + br * 0.1, bx + br * 0.35, by + br * 0.45); ctx.stroke(); ctx.lineCap = 'butt';
+        ctx.fillStyle = '#4fb3ff'; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(bx + sd * br * 0.34, by + br * (0.12 + ((t * 1.8) % 1) * 0.35), br * 0.09, br * 0.15, 0, 0, Math.PI * 2); ctx.fill(); }
+      }
       return;
     }
     const kit = p.kitOv || (p.gk ? G.gkKits[p.side] : G.kits[p.side]);

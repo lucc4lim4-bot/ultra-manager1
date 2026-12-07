@@ -1756,6 +1756,42 @@ html[data-ui="arcade"] .hub-hero.themed { box-shadow: 8px 8px 0 #000; border: 2p
 @keyframes umRise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes umPopIn { from { opacity: 0; transform: translateY(8px) scale(.85); } to { opacity: 1; transform: none; } }
 @keyframes umModal { from { opacity: 0; transform: translateY(14px) scale(.94); } to { opacity: 1; transform: none; } }
+
+/* ---------- V99: line icons in place of emoji ---------- */
+.ei { display: inline-flex; width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; align-items: center; justify-content: center; }
+.ei + * , .ei { margin-inline-end: .08em; }
+.ei svg, svg.uic { width: 100%; height: 100%; display: block; overflow: visible; }
+.icon-btn .ei { width: 20px; height: 20px; margin: 0; }
+.nav .ei { width: 1.25em; height: 1.25em; }
+/* V99 click fixes: no double-tap zoom or 300 ms wait on buttons, no text selection on long presses */
+button, [data-a], a, label, summary, .opt, .pick { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button, .btn, .seg button, [data-a]:not(input):not(textarea):not(select) { -webkit-user-select: none; user-select: none; }
+.btn > *, .icon-btn > *, .seg button > * { pointer-events: none; }
+.btn input, .btn label { pointer-events: auto; }
+/* ---------- V99: optional finishes (Configurações › Visual › Acabamento) ---------- */
+html[data-uiskin="vidro"] .panel { background: linear-gradient(160deg, rgba(255,255,255,.085), rgba(255,255,255,.02) 60%); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 18px 40px -24px rgba(0,0,0,.75); }
+html[data-uiskin="vidro"] .topbar { -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); background: rgba(8,18,26,.55); }
+html[data-uiskin="vidro"] .modal { background: linear-gradient(170deg, rgba(34,56,66,.82), rgba(8,20,26,.92)); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); border-color: rgba(255,255,255,.18); }
+html[data-uiskin="vidro"] .btn:not(.primary) { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.16); }
+html[data-uiskin="solido"] .panel { background: var(--panel-solid); border: 0; border-top: 3px solid var(--accent); box-shadow: 0 8px 0 -5px rgba(0,0,0,.28), 0 16px 30px -18px rgba(0,0,0,.85); }
+html[data-uiskin="solido"] .modal { background: var(--panel-solid); border: 0; border-top: 4px solid var(--accent); }
+html[data-uiskin="solido"] .btn { box-shadow: 0 3px 0 rgba(0,0,0,.38); }
+html[data-uiskin="solido"] .btn:active:not(:disabled) { box-shadow: 0 1px 0 rgba(0,0,0,.38); }
+html[data-uiskin="contorno"] .panel { background: transparent; border: 1.5px solid var(--line2); box-shadow: none; transition: border-color .2s; }
+html[data-uiskin="contorno"] .panel:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+html[data-uiskin="contorno"] .btn:not(.primary) { background: transparent; border: 1.5px solid var(--line2); }
+html[data-uiskin="contorno"] .modal { background: var(--bg1); border: 1.5px solid var(--line2); }
+html[data-uicorner="round"] { --r: 16px; --r-lg: 26px; }
+html[data-uicorner="round"] .modal { border-radius: 28px; }
+html[data-uicorner="sharp"] { --r: 3px; --r-lg: 4px; }
+html[data-uicorner="sharp"] .btn, html[data-uicorner="sharp"] .seg, html[data-uicorner="sharp"] .seg button, html[data-uicorner="sharp"] .chip, html[data-uicorner="sharp"] .input, html[data-uicorner="sharp"] .modal, html[data-uicorner="sharp"] .panel { border-radius: 4px; }
+html[data-uizebra="1"] table tbody tr:nth-child(even) { background: rgba(255,255,255,.035); }
+html[data-uizebra="1"] table tbody tr:hover { background: rgba(255,255,255,.075); }
+html[data-uitouch="1"] .btn { min-height: 44px; padding-top: 11px; padding-bottom: 11px; }
+html[data-uitouch="1"] .btn.sm, html[data-uitouch="1"] .btn.xs { min-height: 38px; }
+html[data-uitouch="1"] .seg button { min-height: 40px; }
+html[data-uitouch="1"] .icon-btn { min-width: 44px; min-height: 44px; }
+html[data-uitouch="1"] .subtabs button, html[data-uitouch="1"] .tabs button { min-height: 42px; }
 </style>
 <div id="app" class="app"><div class="boot"><div class="boot-logo">ULTRA<span>MANAGER</span></div><div class="boot-sub">Carregando…</div></div></div>
 <div id="modals"></div>
