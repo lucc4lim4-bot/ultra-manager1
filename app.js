@@ -10403,16 +10403,19 @@ function viewCareer() {
     <main class="page">${content}</main>`;
 }
 act('tabStep', (el) => { const t = navTabs(), i = Math.max(0, t.findIndex((x) => x[0] === UI.tab)); UI.tab = t[(i + (+el.dataset.d || 1) + t.length) % t.length][0]; render(); window.scrollTo(0, 0); });
-// the section bar never cuts a tab in half: it tightens, then shows only icons (the open one keeps its name), and only then scrolls
+// the section bar never cuts a tab in half: it tightens, then uses a smaller font, then shows only icons, and only
+// then scrolls. V99.1: in icon mode the open tab no longer unfolds its name — tapping a tab used to make it grow and
+// push all the others sideways (reported on iPad); the open tab is marked by its colour instead
 function fitNav() {
   const n = document.querySelector('.topbar .nav'); if (!n) return;
-  n.classList.remove('tight', 'icons');
+  n.classList.remove('tight', 'tiny', 'icons');
   const lay = document.documentElement.dataset.uilayout;
   if (lay === 'side' && innerWidth > 760) return;
   if (getComputedStyle(n).position === 'fixed') return; // phone bar at the bottom: always fits
   const over = () => n.scrollWidth > n.clientWidth + 2;
   if (over()) n.classList.add('tight');
-  if (over()) n.classList.add('icons');
+  if (over()) n.classList.add('tiny');
+  if (over()) { n.classList.remove('tiny'); n.classList.add('icons'); }
   n.classList.toggle('scrolls', over());
   const on = n.querySelector('button.on'); if (on && over()) on.scrollIntoView({ block: 'nearest', inline: 'center' });
 }

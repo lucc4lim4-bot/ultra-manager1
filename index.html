@@ -1188,8 +1188,11 @@ html.padmode{cursor:none}
 .tb-acts { display: flex; gap: 8px; flex: none; align-items: center; }
 .nav.tight { gap: 0; }
 .nav.tight button { padding: 10px 8px 9px; font-size: 15px; gap: 5px; }
-.nav.icons button:not(.on) .nl { display: none; }
-.nav.icons button:not(.on) { padding-inline: 12px; }
+.nav.tiny button { padding: 10px 6px 9px; font-size: 13px; gap: 4px; }
+.nav.icons button .nl { display: none; }
+.nav.icons button { padding-inline: 12px; }
+.nav.icons button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); border-radius: 10px; }
+.nav.icons button.on .ni { color: var(--accent-hi, var(--accent)); }
 .nav.icons button .ni { font-size: 17px; opacity: .95; }
 .nav.scrolls { -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
 @media (max-width: 640px) { .nav-wrap { order: 3; flex-basis: 100%; } .tb-acts { margin-left: auto; } }
