@@ -1,5 +1,5 @@
 {
- "ver": "2026-12-20",
+ "ver": "2026-12-20-b",
  "updated": "2026-12-20",
  "about": "Transferências confirmadas na vida real, aplicadas automaticamente nas carreiras da era 2026. Formato em tools/transfers.py.",
  "list": [
@@ -485,6 +485,139 @@
    "src": "https://www.rotowire.com/soccer/headlines/jeffrey-gouweleeuw-news-announces-retirement-from-soccer-553981",
    "ret": 1,
    "v": "2026-12-20"
+  },
+  {
+   "d": "2026-12-03",
+   "n": "Carlos Vinícius",
+   "nat": "BRA",
+   "age": 31,
+   "from": "gremio",
+   "to": "vasco",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.gazetaesportiva.com/times/vasco/carlos-vinicius-anuncia-saida-do-gremio-e-acerto-com-vasco/",
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-11",
+   "n": "Raphael Veiga",
+   "nat": "BRA",
+   "age": 31,
+   "from": "america",
+   "to": "palmeiras",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://exame.com/esporte/por-que-raphael-veiga-vai-voltar-para-o-palmeiras-em-2027-entenda/",
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-11",
+   "n": "Marcelo Ortíz",
+   "nat": "ARG",
+   "age": 32,
+   "from": "",
+   "to": "riestra",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.diariohuarpe.com/nota/riestra-fue-el-primero-en-anunciar-dos-refuerzos-para-2027-20261211124600",
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-13",
+   "n": "Tim Ream",
+   "nat": "USA",
+   "age": 39,
+   "from": "charlottefc",
+   "to": "",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://sports.yahoo.com/soccer/article/former-usmnt-captain-tim-ream-announces-retirement-from-soccer-235144587.html",
+   "ret": 1,
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-13",
+   "n": "Matías Segovia",
+   "nat": "PAR",
+   "age": 23,
+   "from": "botafogo",
+   "to": "leon",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://oem.com.mx/elsoldeleon/deportes/club-leon-inicia-pretemporada-para-el-clausura-2027-matias-segovia-reporta-como-primer-refuerzo-33598485",
+   "s": "Segovinha",
+   "p": {
+    "pos": "RW",
+    "alt": "LW",
+    "ovr": 70,
+    "pot": 74,
+    "foot": "L",
+    "h": 168,
+    "a": [
+     84,
+     64,
+     66,
+     75,
+     34,
+     50
+    ],
+    "num": 0
+   },
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-16",
+   "n": "Carlinhos",
+   "nat": "BRA",
+   "age": 29,
+   "from": "flamengo",
+   "to": "ceara",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.opovo.com.br/esportes/futebol/times/ceara/2026/12/16/ceara-oficializa-contratacao-do-centroavante-carlinhos-ex-flamengo-e-athletic.html",
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-17",
+   "n": "André Luís",
+   "nat": "BRA",
+   "age": 32,
+   "from": "mirassol",
+   "to": "vilanova",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.itatiaia.com.br/esportes/futebol/futebol-nacional/futebol-do-centro-oeste/vila-nova/clube-da-serie-a-anuncia-contratacao-de-atacante-ex-gremio-botafogo-e-mirassol/",
+   "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-19",
+   "n": "Antonio Briseño",
+   "nat": "MEX",
+   "age": 32,
+   "from": "toluca",
+   "to": "queretaro",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.clarosports.com/futbol/futbol-de-estufa/futbol-de-estufa-rumbo-al-clausura-2027-fichajes-bajas-y-rumores-de-liga-mx-del-10-al-17-de-diciembre/",
+   "s": "Briseño",
+   "p": {
+    "pos": "CB",
+    "alt": "",
+    "ovr": 70,
+    "pot": 70,
+    "foot": "R",
+    "h": 185,
+    "a": [
+     58,
+     42,
+     54,
+     50,
+     71,
+     76
+    ],
+    "num": 0
+   },
+   "v": "2026-12-20-b"
   }
  ]
 }
