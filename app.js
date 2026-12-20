@@ -7272,6 +7272,94 @@ function syncSquads(includeUser) {
   return res;
 }
 
+/* ===================== V100: real transfers, applied automatically ===================== */
+// data/transfers.json in the GitHub repo gets the transfers confirmed in real life (a scheduled job researches them
+// and pushes). Every career of the 2026 era fetches it when it is opened or started and applies the ones it has not
+// applied yet: the player moves to his new club (or is loaned, or leaves the game's leagues), new names are created.
+// The user's club is left alone unless the setting says otherwise; national teams follow, since call-ups come
+// from the clubs. Entries are idempotent: a player already at the club is skipped.
+const TR_URLS = ['https://raw.githubusercontent.com/lucc4lim4-bot/ultra-manager1/main/data/transfers.json', 'data/transfers.json'];
+let TR_CACHE = null;
+async function fetchRealTransfers(force) {
+  if (TR_CACHE && !force && Date.now() - TR_CACHE.t < 30 * 60e3) return TR_CACHE.j;
+  for (const u of TR_URLS) {
+    try {
+      const r = await fetch(u + (u.startsWith('http') ? '?t=' + Date.now() : ''), { cache: 'no-store' });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j && Array.isArray(j.list)) { TR_CACHE = { t: Date.now(), j }; return j; }
+    } catch (e) { /* offline or blocked: try the next source */ }
+  }
+  return null;
+}
+function trFindPlayer(e, fromTid) {
+  const nm = sqNorm(e.n), all = [];
+  for (const id in S.players) { const p = S.players[id]; if (p.yth === -1 || p.natOnly || p.retired) continue; if (sqNorm(p.n) === nm || (e.s && sqNorm(p.s) === sqNorm(e.s) && sqNorm(p.n).includes(sqNorm(e.s)))) all.push(p); }
+  let c = all.filter((p) => !e.nat || p.nat === e.nat);
+  if (c.length > 1 && fromTid) { const f = c.filter((p) => p.t === fromTid); if (f.length) c = f; }
+  if (c.length > 1 && e.age) c.sort((x, y) => Math.abs(x.age - e.age) - Math.abs(y.age - e.age));
+  return c[0] || null;
+}
+function applyRealTransfers(j, includeUser) {
+  const res = { moved: 0, added: 0, out: 0, kept: [], list: [] };
+  if (!j || !S || S.era !== 2026 || S.zoeira) return res;
+  const done = S.trVer || '';
+  const todo = j.list.filter((e) => e && e.v && e.v > done && e.n).sort((x, y) => String(x.d || x.v).localeCompare(String(y.d || y.v)));
+  const guarded = (tid) => !includeUser && tid && isUserTeam(tid);
+  const touched = new Set();
+  for (const e of todo) {
+    const to = e.to ? teamIdByKey(e.to) : 0;
+    if (e.to && (!to || !S.teams[to] || S.teams[to].isNat)) continue; // a club this career does not have
+    const from = e.from ? teamIdByKey(e.from) : 0;
+    let p = trFindPlayer(e, from);
+    if (p && S.pl && p.id === S.pl.pid) continue;
+    if (!p) {
+      if (!to || !e.p || guarded(to)) continue;
+      const q = e.p, id = S.seq.p++;
+      p = { id, n: e.n, s: e.s || e.n.split(' ').slice(-1)[0], t: 0, p: q.pos || 'CM', alt: q.alt || '', age: e.age || 24, o: q.ovr || 70, pot: Math.max(q.ovr || 70, q.pot || q.ovr || 70), nat: e.nat || 'BRA',
+        f: q.foot || 'R', h: q.h || 180, a: q.a || [70, 65, 68, 70, 55, 68], num: q.num || 0, ct: yearOf(S.date) + 3, fit: 100, fitD: 0, form: 0, mor: 70, car: [0, 0, 0] };
+      S.players[id] = p;
+      movePlayer(p, to, { ct: p.ct, w: wageDemand(p, S.teams[to]) });
+      touched.add(to); res.added++; res.list.push([p.id, 0, to, e]);
+      continue;
+    }
+    if (to && p.t === to && !e.loan) continue;
+    if (guarded(p.t) || guarded(to)) { res.kept.push([p.id, p.t, to, e]); continue; }
+    const was = p.t;
+    if (!to) { // retired or left for a league the game does not have
+      if (!was || p.joined && !e.force) continue;
+      touched.add(was); releasePlayer(p, true); p.realOut = e.ret ? 'ret' : 'abroad'; res.out++; res.list.push([p.id, was, 0, e]); continue;
+    }
+    if (p.loan) p.loan = null;
+    const fee = Math.max(0, Math.round((+e.fee || 0)));
+    if (e.loan) executeTransfer(p, to, fee, { loanFrom: was || to, until: loanUntil(+e.ly || 1), w: wageDemand(p, S.teams[to]), noPres: true });
+    else executeTransfer(p, to, fee, { ct: e.ct || yearOf(S.date) + 3, w: wageDemand(p, S.teams[to]), noPres: true });
+    if (was) touched.add(was); touched.add(to);
+    res.moved++; res.list.push([p.id, was, to, e]);
+  }
+  for (const tid of touched) { const t = S.teams[tid]; if (t && !t.isNat && !t.ext && !isUserTeam(tid)) enforceSquadSize(t); }
+  S.trVer = j.ver || (todo.length ? todo[todo.length - 1].v : done);
+  return res;
+}
+// runs on its own when a career is opened or started; quiet when there is nothing new
+async function autoRealTransfers(opts = {}) {
+  if (!S || S.era !== 2026 || S.zoeira) return null;
+  if (!opts.manual && UIPREF.autoSq === false) return null;
+  const j = await fetchRealTransfers(!!opts.manual);
+  if (!j) { if (opts.manual) toast('Não foi possível buscar as transferências agora (sem conexão?).', true); return null; }
+  const r = applyRealTransfers(j, opts.start || UIPREF.autoSqUser === true);
+  const n = r.moved + r.added + r.out;
+  if (n) {
+    const line = (x) => { const p = S.players[x[0]], e = x[3]; const to = x[2] ? teamName(x[2]) : (e.ret ? 'aposentadoria' : 'fora das ligas do jogo'); return `${p ? p.n : e.n} (${x[1] ? teamName(x[1]) : 'novo no jogo'} → ${to}${e.loan ? ', empréstimo' : ''})`; };
+    const top = r.list.slice().sort((x, y) => ((S.players[y[0]] || {}).o || 0) - ((S.players[x[0]] || {}).o || 0)).slice(0, 14);
+    if (!opts.start) addNews(`Mercado real: ${n} ${n === 1 ? 'transferência confirmada chegou' : 'transferências confirmadas chegaram'} ao jogo`, top.map(line).join('; ') + (r.list.length > top.length ? `; e mais ${r.list.length - top.length}.` : '.'), 'transfer', [...new Set(r.list.flatMap((x) => [x[1], x[2]]).filter(Boolean))].slice(0, 12));
+  }
+  if (r.kept.length && !opts.start) addInbox('info', 'Mercado da bola', 'Transferências reais envolvendo o seu clube', `Na vida real: ${r.kept.map((x) => { const p = S.players[x[0]], e = x[3]; return `${p ? p.n : e.n} → ${x[2] ? teamName(x[2]) : 'fora do jogo'}`; }).join('; ')}. No seu save nada mudou no seu elenco. Para aplicar também no seu time, ligue “Incluir o meu time” em Configurações → Carreira.`);
+  if (n || r.kept.length) { try { await saveGame(S.id); } catch (e) { /* next autosave */ } if (UI.screen === 'career') render(); }
+  if (opts.manual) toast(n ? `Elencos atualizados: ${n} mudanças reais aplicadas.` : 'Nada novo: os elencos já estão em dia com as transferências reais.');
+  return r;
+}
+
 /* ===================== awards: team of the season of every competition, Bola de Ouro, Chuteira de Ouro, Troféu Kopa, clubs of the year ===================== */
 const AW_TOP5 = new Set(['ENG', 'ESP', 'GER', 'ITA', 'FRA']);
 const AW_MID = new Set(['POR', 'NED', 'BRA', 'ARG', 'BEL', 'TUR']);
@@ -8541,6 +8629,10 @@ function viewUISettings() {
       <div class="set-h">Animações</div>
       ${setRow('Apresentação dos reforços', 'Revelação estilo FIFA quando o clube contrata alguém', setSwitch('u', 'presentAnim', uiOn('presentAnim')))}
       ${setRow('Festa dos craques', 'Para reforços famosos: contrato assinado, embaixadinhas e bola para o alto no estádio', setSwitch('u', 'presentStar', uiOn('presentStar')))}
+      <div class="set-h">Elencos reais</div>
+      ${setRow('Atualizar elencos automaticamente', 'As transferências confirmadas na vida real entram sozinhas nos clubes (e nas seleções, pelas convocações) quando você abre a carreira', setSwitch('u', 'autoSq', UIPREF.autoSq !== false))}
+      ${setRow('Incluir o meu time', 'Desligado: seu elenco só muda pelas suas negociações, e você recebe um aviso do que aconteceu na vida real', setSwitch('u', 'autoSqUser', UIPREF.autoSqUser === true))}
+      ${S && S.era === 2026 ? setRow('Buscar agora', `Aplicado até ${S.trVer ? esc(S.trVer) : 'nenhuma atualização ainda'}`, '<button class="btn sm" data-a="trSyncNow">Atualizar</button>') : ''}
 `;
   } else if (tab === 'keys') {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
@@ -9865,6 +9957,7 @@ act('loadSave', async (el) => {
     render();
     toast('Carreira carregada.');
     if (squadSyncNeeded()) offerSquadSync();
+    else autoRealTransfers().catch((e) => console.error('transfers', e));
   } catch (e) { UI.screen = 'start'; render(); toast(e.message, true); }
 });
 act('importSave', async (el) => {
@@ -10178,6 +10271,7 @@ act('pickOffer', async (el) => {
   await new Promise((r) => setTimeout(r, 30));
   try {
     await startCareerAsync(id, (p) => setLoading('Simulando o restante do mundo até o seu início…', 0.05 + p * 0.9));
+    try { await autoRealTransfers({ start: true }); } catch (e) { console.error('transfers', e); }
     await saveGame(S.id);
     SAVES = await listSaves();
     UI.screen = 'career'; UI.tab = 'central'; UI.sub = {};
@@ -10193,6 +10287,7 @@ function offerSquadSync() {
     `<button class="btn" data-a="sqSyncLater">Agora não</button><button class="btn" data-a="sqSync" data-u="1">Atualizar tudo</button><button class="btn primary" data-a="sqSync" data-u="0">Atualizar, menos o meu time</button>`), { size: 'narrow' });
 }
 act('sqSyncLater', () => { closeAllModals(); });
+act('trSyncNow', () => { autoRealTransfers({ manual: true }); });
 act('sqSync', async (el) => {
   closeAllModals();
   const r = syncSquads(el.dataset.u === '1');
@@ -10229,6 +10324,7 @@ async function startDual() {
   await new Promise((r) => setTimeout(r, 30));
   try {
     await startCareerAsync(id, (p) => setLoading('Simulando o restante do mundo até o seu início…', 0.05 + p * 0.9));
+    try { await autoRealTransfers({ start: true }); } catch (e) { console.error('transfers', e); }
     await saveGame(S.id);
     SAVES = await listSaves();
     UI.screen = 'career'; UI.tab = 'central'; UI.sub = {};
@@ -11050,7 +11146,7 @@ const cardTier = (o) => (o >= 85 ? 'sp' : o >= 75 ? 'au' : o >= 65 ? 'ag' : 'cu'
 if (/debug=1/.test(location.search)) window.__umcStep = (dt) => Game2D._step(dt); window.__umcShoot = (...x) => Game2D._shoot(...x); window.__umcUserPass = (...x) => Game2D._userPass(...x);
 if (/debug=1/.test(location.search)) { window.__umcMus = () => MUS; window.__umcAward = () => showAwardShow(); window.__umcCel = () => showCelebration(); }
 if (/debug=1/.test(location.search)) window.__umcSim = (days) => simToDate(S.date + days, { user: true });
-if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), snap: (id) => Game2D.snap(id), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
+if (/debug=1/.test(location.search)) window.__umc = { get S() { return S; }, get G() { return Game2D._G; }, pcLook: (p) => pcLook(p), psOf: (p) => psOf(p), fifaCard: (p, o) => fifaCard(p, o), PC_SKINS, kitSvg: (k, s, n, lo) => kitSvg(k, s, n, lo), kitEff: (t, r) => kitEffective(t, r), kitLo: (t) => kitLogoOpts(t), trSync: () => autoRealTransfers({ manual: true }), snap: (id) => Game2D.snap(id), photo: (s) => Game2D.photo(s), photo2d: (s) => Game2D.photo2d(s), photoScene: (s) => Game2D.photoScene(s), kitPat: (p, B, c, c2, b, g) => kitPatternSvg(p, B, c, c2, b, g), crestSvg: (t, s) => crestInSvg(t, s), chLogo: (c, s) => newsChLogo(c, s), sponsTag: (id) => sponsTag(id), supOf: (id) => supplierOf(id), SP_SUPS, PC_HAIR: typeof PC_HAIRS !== 'undefined' ? PC_HAIRS : null };
 // V98: the 'Bonecos' lineup draws each player with his own match model; photos and the old drawing stay as fallbacks
 function figImg(p, o = {}) {
   if (PHOTOS[photoKey(p)] || UIPREF.fig2d === false) return portraitSvg(p, { tag: 'f' + (o.size || ''), crop: true });
@@ -12351,7 +12447,8 @@ function viewFinance() {
     ${viewDebt(t)}
     ${viewBank(t)}
     ${viewBudgetMove(t, bill)}
-    ${S.era === 2026 && S.mode !== 'national' && DATA && DATA.era === S.era ? `<div class="panel row wrap" style="align-items:center"><div class="grow"><b>Elencos da janela 2026/27</b><div class="muted" style="font-size:13px">${S.sqVer === SQUAD_VER ? 'Esta carreira já usa os elencos atuais.' : 'Esta carreira ainda usa elencos de antes da última janela.'}</div></div><button class="btn sm ${S.sqVer === SQUAD_VER ? '' : 'primary'}" data-a="sqOffer">Atualizar elencos</button></div>` : ''}
+    ${S.era === 2026 && S.mode !== 'national' && DATA && DATA.era === S.era ? `<div class="panel row wrap" style="align-items:center"><div class="grow"><b>Elencos da janela 2026/27</b><div class="muted" style="font-size:13px">${S.sqVer === SQUAD_VER ? 'Esta carreira já usa os elencos atuais.' : 'Esta carreira ainda usa elencos de antes da última janela.'}</div></div><button class="btn sm ${S.sqVer === SQUAD_VER ? '' : 'primary'}" data-a="sqOffer">Atualizar elencos</button></div>
+    <div class="panel row wrap" style="align-items:center"><div class="grow"><b>Transferências da vida real</b><div class="muted" style="font-size:13px">${UIPREF.autoSq === false ? 'Atualização automática desligada (Configurações → Carreira).' : 'Entram sozinhas quando você abre a carreira.'} Aplicadas até: ${S.trVer ? esc(S.trVer) : 'nenhuma ainda'}.</div></div><button class="btn sm" data-a="trSyncNow">Buscar agora</button></div>` : ''}
     <div class="panel"><h3>Maiores salários</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Jogador</th><th class="n">Salário/sem</th><th class="n">Contrato</th><th class="n">Valor</th></tr></thead><tbody>
     ${sq.slice(0, 15).map((p) => `<tr class="click" data-a="openPlayer" data-id="${p.id}"><td>${esc(p.n)}</td><td class="n">${money(p.w || 0)}</td><td class="n">${p.ct}</td><td class="n">${money(playerValue(p))}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
