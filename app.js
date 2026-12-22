@@ -7902,11 +7902,44 @@ function render() {
     console.error(e);
     html = `<div class="page"><div class="panel"><h3>Algo deu errado ao desenhar esta tela</h3><p class="muted">${esc(e.message)}</p><button class="btn" data-a="goHub">Voltar à Central</button></div></div>`;
   }
-  app.innerHTML = html;
   const vk = UI.screen + '|' + (UI.tab || '');
-  if (vk !== UI_LASTVIEW) { UI_LASTVIEW = vk; const f = app.firstElementChild; if (f) { const pg = f.querySelector && f.querySelector('main') || f; pg.classList.add('view-in'); setTimeout(() => pg.classList.remove('view-in'), 600); } }
+  if (vk !== UI_LASTVIEW) viewGhost(app, UI_LASTVIEW, vk);
+  app.innerHTML = html;
+  if (vk !== UI_LASTVIEW) {
+    UI_LASTVIEW = vk; const f = app.firstElementChild;
+    if (f) {
+      const pg = f.querySelector && f.querySelector('main') || f;
+      pg.classList.add('view-in');
+      if (UIPREF.motion !== 'plus') [...pg.querySelectorAll('.panel')].slice(0, 8).forEach((el, i) => el.style.setProperty('--d', (i * 35) + 'ms'));
+      setTimeout(() => pg.classList.remove('view-in'), 700);
+    }
+  }
   if (vk !== UI_LASTVIEW_PLUS) { UI_LASTVIEW_PLUS = vk; uiPlusIn(app); }
   afterRender();
+}
+// V101: page changes cross-fade — the old page (only the content under the top bar, when both pages have one) is
+// lifted out of the flow into a fixed layer that fades away while the new page rises in. Moving the node costs
+// nothing (no copy); it is skipped with reduced motion, inside matches, and when the old page is not on screen.
+function viewGhost(app, oldVk, newVk) {
+  try {
+    if (!oldVk || UIPREF.motion === 'low' || document.hidden) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (oldVk.startsWith('match') || newVk.startsWith('match') || newVk.startsWith('loading') || oldVk.startsWith('loading')) return;
+    const f = app.firstElementChild; if (!f) return;
+    const sameShell = oldVk.split('|')[0] === newVk.split('|')[0] && f.querySelector('main');
+    const old = sameShell ? f.querySelector('main') : f;
+    const r = old.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight || r.width < 10) return;
+    const gh = document.createElement('div');
+    gh.className = 'view-ghost';
+    gh.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${Math.max(0, Math.min(r.height, innerHeight - r.top))}px`;
+    old.parentNode.removeChild(old);
+    gh.appendChild(old);
+    document.body.appendChild(gh);
+    const end = () => gh.remove();
+    if (gh.animate) gh.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = end;
+    setTimeout(end, 400);
+  } catch (e) { /* never block a render */ }
 }
 // V98 "Caprichadas": panels rise in a cascade and short numbers count up when a new screen opens
 let UI_LASTVIEW_PLUS = '';
@@ -7926,7 +7959,44 @@ function uiPlusIn(app) {
   if (goal.length) requestAnimationFrame(tick);
 }
 const AFTER = [];
+// V101 motion, after the "19 princípios de UX e animação" reference:
+//  · exaggeration / squash and stretch: a switch slides with a small stretch, a chosen segment settles with a bounce
+//  · origin awareness: a window opens from the point that was tapped
+//  · rubber banding: the section underline slides to the new tab and overshoots a little
+//  · stagger + follow-through: panels of a new page arrive one after the other, a window's content a beat after it
+//  · timing: everything between 160 and 320 ms; frequent actions (advancing the calendar) are not animated
+let ECHO = null, NAVINK = null;
+const motionOK = () => UIPREF.motion !== 'low' && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function pressEcho() {
+  const E = ECHO; if (!E || performance.now() - E.at > 900 || !motionOK()) return;
+  if (!E.sw && !E.seg) return;
+  const all = [...document.querySelectorAll(`[data-a="${E.a}"]`)];
+  const same = all.filter((x) => (x.dataset.k || '') === (E.k || '') && (x.dataset.s || '') === (E.s || '') && (E.sw ? true : (x.dataset.t || '') === (E.t || '') && (x.dataset.id || '') === (E.id || '')));
+  const el = E.sw ? same.find((x) => x.classList.contains('sw')) : same.find((x) => x.classList.contains('on') && Math.hypot(x.getBoundingClientRect().left + x.getBoundingClientRect().width / 2 - E.x, x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2 - E.y) < 160);
+  ECHO = null;
+  if (!el) return;
+  el.classList.remove('just'); void el.offsetWidth; el.classList.add('just');
+  setTimeout(() => el.classList.remove('just'), 500);
+}
+function navInk() {
+  const nav = document.querySelector('.topbar .nav'); if (!nav) { NAVINK = null; return; }
+  const on = nav.querySelector('button.on'); if (!on) return;
+  const nr = nav.getBoundingClientRect(), r = on.getBoundingClientRect();
+  const cur = { t: on.dataset.t, x: r.left - nr.left + nav.scrollLeft, w: r.width };
+  const prev = NAVINK; NAVINK = cur;
+  if (!prev || prev.t === cur.t || !motionOK() || nav.classList.contains('icons')) return;
+  const ink = document.createElement('span'); ink.className = 'nav-ink';
+  const inset = 12, w1 = Math.max(8, cur.w - inset * 2), w0 = Math.max(8, prev.w - inset * 2);
+  ink.style.cssText = `left:${cur.x + inset}px;width:${w1}px`;
+  nav.classList.add('inking'); nav.appendChild(ink);
+  const dx = (prev.x + inset) - (cur.x + inset), sc = w0 / w1;
+  const fin = () => { ink.remove(); nav.classList.remove('inking'); };
+  if (ink.animate) ink.animate([{ transform: `translateX(${dx}px) scaleX(${sc})` }, { transform: `translateX(${-dx * 0.06}px) scaleX(1.08)`, offset: 0.72 }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3,.7,.2,1)' }).onfinish = fin;
+  setTimeout(fin, 500);
+}
 function afterRender() {
+  try { pressEcho(); } catch (e) {}
+  try { navInk(); } catch (e) {}
   try { fitNav(); } catch (e) {}
   try { spotRefresh(); } catch (e) {}
   try { const tid = S && S.user ? S.user.team : 0; if (UIPREF.theme === 'club' && UI._clubTh !== tid) { UI._clubTh = tid; applyUIPref(); } } catch (e) {}
@@ -7964,6 +8034,7 @@ function handle(e) {
   if (el.tagName === 'FORM' && e.type !== 'submit') return;
   const fn = ACT[el.dataset.a];
   if (!fn) return;
+  if (e.type === 'click') { const r = el.getBoundingClientRect(); ECHO = { a: el.dataset.a, s: el.dataset.s, k: el.dataset.k, t: el.dataset.t, id: el.dataset.id, sw: el.classList.contains('sw'), seg: !!el.closest('.seg'), on: el.classList.contains('on'), x: e.detail ? e.clientX : r.left + r.width / 2, y: e.detail ? e.clientY : r.top + r.height / 2, at: performance.now() }; }
   if (el.tagName === 'A') e.preventDefault();
   fn(el, e);
 }
@@ -7987,7 +8058,14 @@ function drawModals() {
   const root = $('#modals');
   root.innerHTML = MODALS.map((m, i) => `<div class="modal-bg" data-mi="${i}" ${i < MODALS.length - 1 ? 'style="display:none"' : ''}>
     <div class="modal ${m.opts.size || ''}" role="dialog" aria-modal="true">${typeof m.html === 'function' ? m.html() : m.html}</div></div>`).join('');
-  if (MODAL_POP) { MODAL_POP = false; const ms = root.querySelectorAll('.modal-bg'); const top = ms[ms.length - 1]; if (top) top.classList.add('pop'); }
+  if (MODAL_POP) {
+    MODAL_POP = false; const ms = root.querySelectorAll('.modal-bg'); const top = ms[ms.length - 1];
+    if (top) {
+      const md = top.querySelector('.modal');
+      if (md && ECHO && performance.now() - ECHO.at < 1200) { const r = md.getBoundingClientRect(); md.style.transformOrigin = `${Math.round(Math.min(Math.max(ECHO.x - r.left, 0), r.width))}px ${Math.round(Math.min(Math.max(ECHO.y - r.top, 0), r.height))}px`; }
+      top.classList.add('pop');
+    }
+  }
   afterRender();
 }
 function refreshModal() { drawModals(); }
@@ -10358,6 +10436,8 @@ const StartFX = (() => {
   function step(t) {
     raf = 0;
     if (!cv || !cv.isConnected) { stop(); return; }
+    // V101: while the page scrolls (or a finger is dragging) the background holds still, so scrolling stays smooth
+    if (t < scrollQuiet) { last = t; raf = requestAnimationFrame(step); return; }
     const dt = Math.min(0.05, last ? (t - last) / 1000 : 0.016); last = t;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
@@ -10413,22 +10493,32 @@ const StartFX = (() => {
     if (b) { const r = b.getBoundingClientRect(); b.style.setProperty('--mx', (x - r.left) + 'px'); b.style.setProperty('--my', (y - r.top) + 'px'); b.classList.add('lit'); }
     lastBtn = b;
   }
+  // V101: the button glow follows only a real mouse. On touch, a finger that scrolls used to light up and enlarge
+  // every button it passed over, and each touch fired a big chain of rings: now a touch only makes rings when it
+  // is a tap (released where it started), and the buttons react just to the press itself
+  let scrollQuiet = 0, tdown = null;
+  const quiet = () => { scrollQuiet = performance.now() + 220; if (lastBtn) { lastBtn.classList.remove('lit'); lastBtn = null; } };
   function onMove(ev) {
     if (!cv || !cv.isConnected) return;
+    if (ev.pointerType !== 'mouse') { if (tdown && Math.hypot(ev.clientX - tdown.x, ev.clientY - tdown.y) > 8) { tdown.moved = true; quiet(); } return; }
     const r = cv.getBoundingClientRect();
-    const px = ev.clientX - r.left, py = ev.clientY - r.top;
-    if (ptr.on && ev.pointerType !== 'mouse' && Math.hypot(px - ptr.x, py - ptr.y) > 42) burst(px, py, 120, 1, 200); // swipe trail
-    ptr.x = px; ptr.y = py; ptr.on = true;
+    ptr.x = ev.clientX - r.left; ptr.y = ev.clientY - r.top; ptr.on = true;
     glowBtn(ev.clientX, ev.clientY);
   }
   function onDown(ev) {
     if (!cv || !cv.isConnected) return;
     const r = cv.getBoundingClientRect();
+    if (ev.pointerType !== 'mouse') { tdown = { x: ev.clientX, y: ev.clientY, moved: false }; return; }
     ptr.x = ev.clientX - r.left; ptr.y = ev.clientY - r.top; ptr.on = true;
     burst(ptr.x, ptr.y, Math.max(W, H) * 0.55, 3, 228);
     glowBtn(ev.clientX, ev.clientY);
   }
-  function onUp(ev) { if (ev.pointerType !== 'mouse') { ptr.on = false; if (lastBtn) { const b = lastBtn; setTimeout(() => b.classList.remove('lit'), 350); lastBtn = null; } } }
+  function onUp(ev) {
+    if (ev.pointerType === 'mouse') return;
+    ptr.on = false;
+    if (tdown && !tdown.moved && cv && cv.isConnected && ev.clientX != null) { const r = cv.getBoundingClientRect(); burst(ev.clientX - r.left, ev.clientY - r.top, Math.max(W, H) * 0.4, 2, 228); }
+    tdown = null;
+  }
   function onLeave() { ptr.on = false; if (lastBtn) { lastBtn.classList.remove('lit'); lastBtn = null; } }
   function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; cv = null; nodes = []; rings = []; }
   let bound = false;
@@ -10447,7 +10537,8 @@ const StartFX = (() => {
       document.addEventListener('pointercancel', onUp, { passive: true });
       document.addEventListener('mouseleave', onLeave);
       document.addEventListener('touchmove', (ev) => { const t = ev.touches && ev.touches[0]; if (t) onMove({ clientX: t.clientX, clientY: t.clientY, pointerType: 'touch' }); }, { passive: true });
-      document.addEventListener('touchend', () => onUp({ pointerType: 'touch' }), { passive: true });
+      document.addEventListener('scroll', quiet, { passive: true, capture: true });
+      document.addEventListener('wheel', quiet, { passive: true });
     }
     if (reduce()) { step(performance.now()); cancelAnimationFrame(raf); raf = 0; return; }
     raf = requestAnimationFrame(step);

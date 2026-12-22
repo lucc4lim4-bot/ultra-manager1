@@ -639,12 +639,43 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .has-rpl { overflow: hidden; }
 .rpl { position: absolute; border-radius: 50%; pointer-events: none; background: currentColor; opacity: .18; transform: scale(0); animation: rpl .6s ease-out forwards; }
 @keyframes rpl { to { transform: scale(1); opacity: 0; } }
-.view-in { animation: view-in .38s cubic-bezier(.2,.8,.2,1); }
-@keyframes view-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.view-in { animation: view-in .26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes view-in { from { opacity: 0; } to { opacity: 1; } }
+html:not([data-uimotion="plus"]) .view-in .panel { animation: view-rise .32s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0ms); }
+@keyframes view-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+html[data-uimotion="low"] .view-in .panel { animation: none; }
+/* switch: the knob slides with a little stretch (squash and stretch) */
+.sw.just.on i { animation: sw-on .32s cubic-bezier(.3,.8,.3,1); }
+.sw.just:not(.on) i { animation: sw-off .32s cubic-bezier(.3,.8,.3,1); }
+@keyframes sw-on { 0% { transform: translateX(0); } 45% { transform: translateX(12px) scaleX(1.28) scaleY(.9); } 75% { transform: translateX(21px) scaleX(.94); } 100% { transform: translateX(20px); } }
+@keyframes sw-off { 0% { transform: translateX(20px); } 45% { transform: translateX(8px) scaleX(1.28) scaleY(.9); } 75% { transform: translateX(-1px) scaleX(.94); } 100% { transform: none; } }
+/* a chosen segment settles in with a small bounce */
+.seg button.on.just { animation: seg-pick .3s cubic-bezier(.3,1.5,.5,1); }
+@keyframes seg-pick { 0% { transform: scale(.92); } 100% { transform: none; } }
+/* section underline sliding between tabs (rubber band) */
+.nav { position: relative; }
+.nav-ink { position: absolute; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent-hi); transform-origin: left center; pointer-events: none; z-index: 1; }
+.nav.inking button.on::after { opacity: 0; }
+html[data-uimotion="low"] .nav-ink { display: none; }
+.view-ghost { position: fixed; z-index: 4; overflow: hidden; pointer-events: none; contain: layout paint; }
+html[data-uimotion="low"] .view-in { animation: none; }
+/* V101: on touch screens the start-menu buttons skip the hover lift and the live glass blur over the animated
+   background (re-blurring every frame is what made scrolling stutter on iPad and phones) */
+@media (hover: none), (pointer: coarse) {
+  .start .menu-btn { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(16, 20, 44, 0.78); }
+  html[data-ui="light"] .start .menu-btn { background: rgba(255,255,255,0.9); }
+  .start .menu-btn:hover, .start .menu-btn.lit { transform: none; box-shadow: none; }
+  .start .menu-btn:hover::before, .start .menu-btn:hover::after { opacity: 0; }
+}
 .modal-bg.pop { animation: bg-in .22s ease; }
-.modal-bg.pop .modal { animation: modal-in .32s cubic-bezier(.2,.9,.25,1.05); }
+.modal-bg.pop .modal { animation: modal-in .28s cubic-bezier(.2,.9,.3,1.04); }
+.modal-bg.pop .modal > * { animation: modal-kids .3s cubic-bezier(.2,.8,.2,1) .07s both; }
+@keyframes modal-kids { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.modal-bg.pop { animation: modal-bg-in .2s ease-out; }
+@keyframes modal-bg-in { from { opacity: 0; } }
+html[data-uimotion="low"] .modal-bg.pop .modal, html[data-uimotion="low"] .modal-bg.pop .modal > *, html[data-uimotion="low"] .modal-bg.pop { animation: none; }
 @keyframes bg-in { from { opacity: 0; } }
-@keyframes modal-in { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+@keyframes modal-in { from { opacity: 0; transform: scale(.88); } }
 .toast { animation: toast-in .35s cubic-bezier(.2,.9,.25,1.1); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
 html[data-uimotion="low"] *, html[data-uimotion="low"] *::before, html[data-uimotion="low"] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
