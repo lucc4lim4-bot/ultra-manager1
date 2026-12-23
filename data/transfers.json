@@ -1,6 +1,6 @@
 {
- "ver": "2026-12-20-b",
- "updated": "2026-12-20",
+ "ver": "2026-12-23",
+ "updated": "2026-12-23",
  "about": "Transferências confirmadas na vida real, aplicadas automaticamente nas carreiras da era 2026. Formato em tools/transfers.py.",
  "list": [
   {
@@ -618,6 +618,155 @@
     "num": 0
    },
    "v": "2026-12-20-b"
+  },
+  {
+   "d": "2026-12-22",
+   "n": "Neto Moura",
+   "nat": "BRA",
+   "age": 30,
+   "from": "mirassol",
+   "to": "novorizontino",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://regiaonoroeste.com/novorizontino-anuncia-contratacao-do-volante-neto-moura-ex-mirassol-para-a-temporada-2027",
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-22",
+   "n": "Eduardo",
+   "nat": "BRA",
+   "age": 37,
+   "from": "mirassol",
+   "to": "novorizontino",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.futebolinterior.com.br/novorizontino-oficializa-contratacao-de-meia-ex-mirassol/",
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-21",
+   "n": "Mathías Laborda",
+   "nat": "URU",
+   "age": 26,
+   "from": "vancouverwhitecaps",
+   "to": "pumas",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.tudn.com/futbol/liga-mx/pumas-anuncia-primer-refuerzo-del-clausura-2027-de-la-liga-mx",
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-21",
+   "n": "Ricardo Adé",
+   "nat": "HAI",
+   "age": 36,
+   "from": "ldu",
+   "to": "universitario",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://libero.pe/futbol-peruano/universitario/2026/12/21/ricardo-ade-es-nuevo-fichaje-de-universitario-de-cara-liga-1-2027-llega-libre-959931",
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-21",
+   "n": "Felipe Mora",
+   "nat": "CHI",
+   "age": 32,
+   "from": "atlsanluis",
+   "to": "uchile",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.emol.com/noticias/Deportes/2026/12/21/1220619/mora-u-falcon-colocolo-fichajes.html",
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-22",
+   "n": "Hernán Lupú",
+   "nat": "PER",
+   "age": 22,
+   "from": "alianzaatl",
+   "to": "universitario",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://libero.pe/futbol-peruano/universitario/2026/12/22/fichajes-universitario-retumba-mercado-firmo-seleccionado-peruano-liga-1-2027-2031634",
+   "s": "Lupú",
+   "p": {
+    "pos": "CM",
+    "alt": "CDM",
+    "ovr": 63,
+    "pot": 70,
+    "foot": "R",
+    "h": 174,
+    "a": [
+     66,
+     52,
+     62,
+     64,
+     58,
+     62
+    ],
+    "num": 0
+   },
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-22",
+   "n": "Arnaldo Castillo",
+   "nat": "PAR",
+   "age": 29,
+   "from": "ohiggins",
+   "to": "colocolo",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.cooperativa.cl/noticias/deportes/futbol/colo-colo/colo-colo-tiene-a-su-primer-refuerzo-oficializo-a-arnaldo-castillo/2026-12-22/133252.html",
+   "s": "Castillo",
+   "p": {
+    "pos": "ST",
+    "alt": "",
+    "ovr": 68,
+    "pot": 68,
+    "foot": "R",
+    "h": 183,
+    "a": [
+     64,
+     69,
+     55,
+     62,
+     30,
+     72
+    ],
+    "num": 0
+   },
+   "v": "2026-12-23"
+  },
+  {
+   "d": "2026-12-22",
+   "n": "Fábio Alemão",
+   "nat": "BRA",
+   "age": 30,
+   "from": "",
+   "to": "goias",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://diariodegoias.com.br/apos-saida-tres-zagueiros-goias-oficializa-primeira-contratacao-para-sua-defesa-em-2027/558374/",
+   "p": {
+    "pos": "CB",
+    "alt": "",
+    "ovr": 65,
+    "pot": 65,
+    "foot": "R",
+    "h": 186,
+    "a": [
+     52,
+     35,
+     50,
+     45,
+     66,
+     70
+    ],
+    "num": 0
+   },
+   "v": "2026-12-23"
   }
  ]
 }
