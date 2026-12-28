@@ -1,6 +1,6 @@
 {
- "ver": "2026-12-25",
- "updated": "2026-12-25",
+ "ver": "2026-12-28",
+ "updated": "2026-12-28",
  "about": "Transferências confirmadas na vida real, aplicadas automaticamente nas carreiras da era 2026. Formato em tools/transfers.py.",
  "list": [
   {
@@ -880,6 +880,220 @@
     "num": 0
    },
    "v": "2026-12-25"
+  },
+  {
+   "d": "2026-12-27",
+   "n": "Luan Cândido",
+   "nat": "BRA",
+   "age": 25,
+   "from": "bragantino",
+   "to": "athletico",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.goal.com/br/not%C3%ADcias/athletico-anuncia-contratacao-luan-candido-primeiro-reforco-2027/blt1653ba2cf7342983",
+   "s": "Luan Cândido",
+   "p": {
+    "pos": "LB",
+    "alt": "CB",
+    "ovr": 70,
+    "pot": 72,
+    "foot": "L",
+    "h": 182,
+    "a": [
+     72,
+     50,
+     64,
+     66,
+     68,
+     72
+    ],
+    "num": 0
+   },
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-27",
+   "n": "Dominik Prpić",
+   "nat": "CRO",
+   "age": 22,
+   "from": "porto",
+   "to": "levante",
+   "loan": 1,
+   "ly": 1,
+   "fee": 0,
+   "src": "https://www.futbolfantasy.com/laliga/noticias/158448-prpic-llega-cedido-al-levante-hasta-final-de-temporada",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-27",
+   "n": "Arana",
+   "nat": "ESP",
+   "age": 26,
+   "from": "racingsantander",
+   "to": "x2_realoviedo",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.infobae.com/espana/agencias/2026/12/27/juan-carlos-arana-primer-fichaje-invernal-del-real-oviedo/",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-21",
+   "n": "Akieme",
+   "nat": "ESP",
+   "age": 28,
+   "from": "reims",
+   "to": "malaga",
+   "loan": 1,
+   "ly": 1,
+   "fee": 0,
+   "src": "https://www.comuniate.com/noticias/39863/oficial-sergio-akieme-nuevo-jugador-del-malaga-cf",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-22",
+   "n": "Tim Oermann",
+   "nat": "GER",
+   "age": 22,
+   "from": "leverkusen",
+   "to": "wolfsburg",
+   "loan": 1,
+   "ly": 1,
+   "fee": 0,
+   "src": "https://www.bundesliga.com/de/bundesliga/news/vfl-wolfsburg-tim-oermann-bayer-04-leverkusen-leihe-transfer-wechsel-40442",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-23",
+   "n": "Finn Porath",
+   "nat": "GER",
+   "age": 29,
+   "from": "schalke",
+   "to": "",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://sport.sky.de/fussball/artikel/offiziell-finn-porath-wechselt-vom-fc-schalke-zum-vfl-osnabrueck/13627025/34943",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-27",
+   "n": "Julian Araujo",
+   "nat": "MEX",
+   "age": 25,
+   "from": "bournemouth",
+   "to": "monterrey",
+   "loan": 1,
+   "ly": 1,
+   "fee": 0,
+   "src": "https://www.diariodemexico.com/arena-deportiva/rayados-anuncia-julian-araujo-como-refuerzo-clausura-2027",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-24",
+   "n": "Mateo Gamarra",
+   "nat": "PAR",
+   "age": 23,
+   "from": "olimpia",
+   "to": "monterrey",
+   "loan": 0,
+   "fee": 3400000,
+   "src": "https://www.excelsior.com.mx/deportes/rayados-anuncia-mateo-gamarra-como-refuerzo-para-clausura-2027",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-24",
+   "n": "Denzell García",
+   "nat": "MEX",
+   "age": 23,
+   "from": "juarez",
+   "to": "atlas",
+   "loan": 0,
+   "fee": 7300000,
+   "src": "https://www.tudn.com/futbol/liga-mx/denzell-garcia-oficialmente-nuevo-jugador-del-atlas-procedente-de-juarez-liga-mx",
+   "s": "Denzell",
+   "p": {
+    "pos": "CM",
+    "alt": "CDM",
+    "ovr": 70,
+    "pot": 76,
+    "foot": "R",
+    "h": 178,
+    "a": [
+     68,
+     62,
+     70,
+     70,
+     62,
+     66
+    ],
+    "num": 0
+   },
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-26",
+   "n": "Alexis Peña",
+   "nat": "MEX",
+   "age": 30,
+   "from": "necaxa",
+   "to": "pumas",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://espndeportes.espn.com/futbol/mexico/nota/_/id/17678892/pumas-alexis-pena-refuerzo-defensa-fichaje-necaxa",
+   "s": "Peña",
+   "p": {
+    "pos": "CB",
+    "alt": "",
+    "ovr": 71,
+    "pot": 71,
+    "foot": "R",
+    "h": 185,
+    "a": [
+     60,
+     35,
+     55,
+     52,
+     72,
+     74
+    ],
+    "num": 0
+   },
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-26",
+   "n": "Fernando Martínez",
+   "nat": "ARG",
+   "age": 25,
+   "from": "centralcordoba",
+   "to": "argentinos",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://fuego24.com/deportes/oficial-argentinos-juniors-presento-a-su-primer-refuerzo-para-2027/",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-21",
+   "n": "Mauricio Martínez",
+   "nat": "ARG",
+   "age": 33,
+   "from": "sarmiento",
+   "to": "centralcordoba",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.elliberal.com.ar/nota/101855/2026/12/central-cordoba-presento-a-sus-tres-nuevos-refuerzos--quienes-son-y-como-se-arma-el-equipo-para-2027",
+   "v": "2026-12-28"
+  },
+  {
+   "d": "2026-12-21",
+   "n": "Fabián Noguera",
+   "nat": "ARG",
+   "age": 33,
+   "from": "",
+   "to": "centralcordoba",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.elliberal.com.ar/nota/101855/2026/12/central-cordoba-presento-a-sus-tres-nuevos-refuerzos--quienes-son-y-como-se-arma-el-equipo-para-2027",
+   "v": "2026-12-28"
   }
  ]
 }
