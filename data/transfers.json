@@ -1,6 +1,6 @@
 {
- "ver": "2026-12-29",
- "updated": "2026-12-29",
+ "ver": "2026-12-30",
+ "updated": "2026-12-30",
  "about": "Transferências confirmadas na vida real, aplicadas automaticamente nas carreiras da era 2026. Formato em tools/transfers.py.",
  "list": [
   {
@@ -1283,6 +1283,211 @@
    "fee": 0,
    "src": "https://www.revolutionsoccer.net/news/revolution-defender-andrew-farrell-announces-retirement-from-professional-soccer-after-2026-season",
    "v": "2026-12-29"
+  },
+  {
+   "d": "2026-12-28",
+   "n": "Klauss",
+   "nat": "BRA",
+   "age": 29,
+   "from": "lagalaxy",
+   "to": "gremio",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.opovo.com.br/esportes/futebol/2026/12/28/gremio-anuncia-a-contratacao-do-atacante-joao-klauss-para-2027.html",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-28",
+   "n": "Wagner Leonardo",
+   "nat": "BRA",
+   "age": 27,
+   "from": "gremio",
+   "to": "bahia",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.cnnbrasil.com.br/esportes/futebol/bahia/com-provocacao-ao-rival-bahia-anuncia-contratacao-do-zagueiro-wagner-leonardo/",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-28",
+   "n": "Edenílson",
+   "nat": "BRA",
+   "age": 36,
+   "from": "botafogo",
+   "to": "juventude",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.gazetaesportiva.com/times/juventude/de-volta-a-elite-juventude-anuncia-contratacao-de-edenilson/",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-28",
+   "n": "Patrick de Paula",
+   "nat": "BRA",
+   "age": 26,
+   "from": "botafogo",
+   "to": "goias",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.maisgoias.com.br/esportes/futebol/futebol-goiano/goias-esporte-clube/goias-anuncia-patrick-de-paula-ex-palmeiras-e-botafogo-para-2027/",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-29",
+   "n": "Vitor Bueno",
+   "s": "V. Bueno",
+   "nat": "BRA",
+   "age": 32,
+   "from": "remo",
+   "to": "juventude",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.gazetaesportiva.com/futebol/mercado/siga-as-novidades-do-mercado-da-bola-desta-terca-feira-29-de-dezembro/",
+   "p": {
+    "pos": "CAM",
+    "alt": "LW",
+    "ovr": 68,
+    "pot": 68,
+    "foot": "R",
+    "h": 178,
+    "a": [
+     68,
+     66,
+     70,
+     72,
+     35,
+     60
+    ],
+    "num": 0
+   },
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-28",
+   "n": "Ilyes Hamache",
+   "nat": "FRA",
+   "age": 23,
+   "from": "cambuur",
+   "to": "villarreal",
+   "loan": 0,
+   "fee": 7000000,
+   "src": "https://officialpress.es/el-villarreal-cf-refuerza-su-ataque-con-el-fichaje-de-ilyes-hamache-hasta-junio-de-2032/",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-29",
+   "n": "Ilias Akhomach",
+   "nat": "MAR",
+   "age": 22,
+   "from": "villarreal",
+   "to": "valencia",
+   "loan": 0,
+   "fee": 4000000,
+   "src": "https://flashscore.es/noticias/futbol-laliga-mercado-de-fichajes-invierno-directo-2027/G0WxFE9a",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-28",
+   "n": "Ramiro Carrera",
+   "nat": "ARG",
+   "age": 32,
+   "from": "lanus",
+   "to": "centralcordoba",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.elliberal.com.ar/nota/102535/2026/12/quien-es-el-nuevo-refuerzo-de-central-cordoba-para-la-temporada-2027",
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-29",
+   "n": "Alejo Macelli",
+   "s": "Macelli",
+   "nat": "ARG",
+   "age": 28,
+   "from": "cerro_uru",
+   "to": "unionsf",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://www.airedesantafe.com.ar/deportes/union-hizo-oficial-su-primer-refuerzo-la-temporada-2027-vamos-toda-alejo-n681630",
+   "p": {
+    "pos": "CDM",
+    "alt": "CM",
+    "ovr": 66,
+    "pot": 66,
+    "foot": "R",
+    "h": 178,
+    "a": [
+     60,
+     50,
+     64,
+     62,
+     66,
+     70
+    ],
+    "num": 0
+   },
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-24",
+   "n": "Maximiliano Romero",
+   "s": "Maxi Romero",
+   "nat": "ARG",
+   "age": 27,
+   "from": "argentinos",
+   "to": "leon",
+   "loan": 0,
+   "fee": 0,
+   "src": "https://tudn.com/futbol/liga-mx/club-leon-anuncia-a-maxi-romero-como-refuerzo-de-la-liga-mx-clausura-2027",
+   "p": {
+    "pos": "ST",
+    "alt": "",
+    "ovr": 70,
+    "pot": 71,
+    "foot": "R",
+    "h": 178,
+    "a": [
+     74,
+     70,
+     58,
+     70,
+     30,
+     68
+    ],
+    "num": 0
+   },
+   "v": "2026-12-30"
+  },
+  {
+   "d": "2026-12-19",
+   "n": "Carlo Soldati",
+   "s": "Soldati",
+   "nat": "MEX",
+   "age": 22,
+   "from": "chivas",
+   "to": "santoslaguna",
+   "loan": 1,
+   "ly": 1,
+   "fee": 0,
+   "src": "https://elsiglodetorreon.com.mx/noticia/2026/santos-laguna-anuncia-a-carlo-soldati-como-nuevo-refuerzo-para-el-clausura-2027.html",
+   "p": {
+    "pos": "CB",
+    "alt": "RB",
+    "ovr": 62,
+    "pot": 71,
+    "foot": "R",
+    "h": 191,
+    "a": [
+     60,
+     30,
+     48,
+     50,
+     63,
+     70
+    ],
+    "num": 0
+   },
+   "v": "2026-12-30"
   }
  ]
 }
